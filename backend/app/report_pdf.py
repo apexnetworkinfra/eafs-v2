@@ -149,6 +149,17 @@ def generate_simple_service_pdf(reports,generated,start=None,end=None,single=Fal
     if not single:
         latest=reports[-1] if reports else {};resolved=sum(r['resolution_status']=='RESOLVED' for r in reports)
         story.extend([text('Employee: '+latest.get('employee_name','Not recorded')),text('Employee ID: '+(latest.get('employee_code') or 'Not assigned')),text('Historical branches: '+', '.join(sorted({r['branch_name'] for r in reports}))),text(f'Date range: {start or "All dates"} to {end or "All dates"}'),text(filter_label),text(f'Total reports: {len(reports)} | Resolved: {resolved} | Not Resolved: {len(reports)-resolved}')])
+    if single and reports:
+        # v2: the service engineer is named prominently inside the page (never in the file name).
+        row=reports[0];label=ParagraphStyle('EngineerLabel',parent=body,fontName='Helvetica-Bold',fontSize=8,leading=11,textColor=TEAL,spaceAfter=2)
+        name=ParagraphStyle('EngineerName',parent=body,fontName='Helvetica-Bold',fontSize=15,leading=19,spaceAfter=4)
+        cell=lambda v:Paragraph(escape(str(v)),body)
+        panel=Table([[Paragraph('SERVICE ENGINEER',label)],[Paragraph(escape(row['employee_name']),name)],
+            [Table([[cell('Employee ID: '+(row['employee_code'] or 'Not assigned')),cell('Branch: '+row['branch_name'])],
+                    [cell('Mobile: '+(row['mobile'] or 'Not recorded')),cell('Email: '+row['email'])]],colWidths=[230,230])]],colWidths=[470])
+        panel.setStyle(TableStyle([('BOX',(0,0),(-1,-1),1.2,colors.HexColor('#99F6E4')),('BACKGROUND',(0,0),(-1,-1),colors.HexColor('#F0FDFA')),
+            ('LEFTPADDING',(0,0),(-1,-1),12),('RIGHTPADDING',(0,0),(-1,-1),12),('TOPPADDING',(0,0),(0,0),10),('BOTTOMPADDING',(0,-1),(-1,-1),10)]))
+        story.extend([Spacer(1,6),panel,Spacer(1,8)])
     for row in reports:
         story.append(Paragraph(escape(row['reference'])+' | '+('Resolved' if row['resolution_status']=='RESOLVED' else 'Not Resolved'),heading))
         story.extend([text('Submitted: '+row['submitted_at'].isoformat(timespec='seconds')+' | Date timezone: '+row['organization_timezone']),text('Employee: '+row['employee_name']+' | Employee ID: '+(row['employee_code'] or 'Not assigned')),text('Mobile: '+(row['mobile'] or 'Not recorded')+' | Email: '+row['email']),text('Branch at submission: '+row['branch_name'])])
