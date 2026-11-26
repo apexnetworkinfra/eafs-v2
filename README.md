@@ -30,8 +30,8 @@ Everything runs on the existing Grazetech Hostinger VPS (`srv1903295`, 187.52.11
 
 | Address | Serves | State |
 | --- | --- | --- |
-| `api-attendance.grazetech.in` | Backend API (`PUBLIC_API_HOST`) for the phone and Windows apps | Live (v1 API, health 200) |
-| `attendance.grazetech.in` | Admin web app + public QR verification page | HTTPS live with a "coming soon" page (26 Nov 2026); admin web replaces it in Phase 3 |
+| `api-attendance.grazetech.in` | Backend API (`PUBLIC_API_HOST`) for the phone and Windows apps | Live: v2.0.0, schema 018 (26 Nov 2026) |
+| `attendance.grazetech.in` | Admin web app; `/api/*` forwarded to the API by Caddy | Live: admin web v0.1 served by `grazetech-attendance-admin` (nginx, network `shared_web`) from `/opt/apps/grazetech-workforce/admin-web` |
 | `workforce.anstaacademy.online` | Old v1 address | Retired: backend now rejects this host (400) |
 
 Production data lives in Docker volumes `grazetech-workforce-pgdata` and `grazetech-workforce-private-media` (Compose project `grazetech-workforce`, `/opt/apps/grazetech-workforce/grazetech-workforce-vps-package`). Never delete these.
@@ -80,3 +80,9 @@ See `deployment/README.md` and `deployment/RESTORE.md`. Back up before every mig
 - Old Next.js attendance portal (`/opt/apps/grazetech-attendance-portal`) archived to `/opt/backups/grazetech-attendance-portal-src-20261126.tgz`; its test container `grazetech-eafs-private-test` is stopped. Remove the folder after v2 admin web is live.
 - 26 Nov 2026: 21 unused Grazetech website containers stopped (restart policy set to `no`; `docker start <name>` restores one). RAM in use fell from 3.6 GB to 1.6 GB (6.2 GB available).
 - Live website `grazetech.in` is served by `grazetech-v3-service-content-test` (despite the name). Also live: `grazetech-hr-downloads`, `grazetech-premium-showroom`. Do not stop these.
+
+### v2 deployment (26 Nov 2026)
+
+- Backend: bundle from the `backend-latest` release unpacked to `/opt/apps/grazetech-workforce/releases/v2-20261126`, code copied into the package, image `grazetech-workforce-backend:2.0.0`, `python -m ops.upgrade --i-have-a-verified-backup` (017 -> 018). Rollback copies: `backend.v1-before-v2`, `.env.production.before-v2`, image `1.0.0`.
+- Admin web: `grazetech-workforce-admin-web.zip` from the `apps-latest` release unpacked into `/opt/apps/grazetech-workforce/admin-web` (bind-mounted read-only into nginx). To update: unpack the new zip into the same folder.
+- Backups before the upgrade: `/opt/backups/workforce/workforce-20261126T150805Z.tar.gpg`.
