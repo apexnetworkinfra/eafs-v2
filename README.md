@@ -24,17 +24,17 @@ One backend and two Flutter apps that share one core, hosted on the existing Gra
 | Employee app | Skeleton — Phase 2 |
 | Admin app | Skeleton — Phase 3 |
 
-## Hosting (decided 26 Nov 2026)
+## Hosting (confirmed 26 Nov 2026)
 
-Everything runs on the existing Grazetech Hostinger VPS, behind the existing Caddy proxy. No new server.
+Everything runs on the existing Grazetech Hostinger VPS (`srv1903295`, 187.52.117.102), behind the existing Caddy container `grazetech-ansta-proxy`. No new server.
 
-| Address | Serves |
-| --- | --- |
-| `workforce-api.grazetech.in` | Backend API for the phone and Windows apps |
-| `workforce.grazetech.in` | Admin web app |
-| `workforce.grazetech.in/verify/...` | Public QR verification page for letters |
+| Address | Serves | State |
+| --- | --- | --- |
+| `api-attendance.grazetech.in` | Backend API (`PUBLIC_API_HOST`) for the phone and Windows apps | Live (v1 API, health 200) |
+| `attendance.grazetech.in` | Admin web app + public QR verification page | DNS set; Caddy block added when the admin web is built |
+| `workforce.anstaacademy.online` | Old v1 address | Retired: backend now rejects this host (400) |
 
-`workforce.anstaacademy.online` (v1) keeps running until v2 replaces it. DNS records and Caddy blocks for the new addresses are added at Phase 4 go-live.
+Production data lives in Docker volumes `grazetech-workforce-pgdata` and `grazetech-workforce-private-media` (Compose project `grazetech-workforce`, `/opt/apps/grazetech-workforce/grazetech-workforce-vps-package`). Never delete these.
 
 ## Ground rules
 

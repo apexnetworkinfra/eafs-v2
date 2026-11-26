@@ -6,7 +6,7 @@ import 'package:http/http.dart' as http;
 /// Thin HTTP client for the EA&FS API.
 ///
 /// The base URL comes from a build flag so no server address is hard-coded:
-///   flutter run --dart-define=EAFS_API_URL=https://workforce.anstaacademy.online
+///   flutter run --dart-define=EAFS_API_URL=https://api-attendance.grazetech.in
 class EafsApiClient {
   EafsApiClient({http.Client? httpClient, FlutterSecureStorage? storage})
       : _http = httpClient ?? http.Client(),
