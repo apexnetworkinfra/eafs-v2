@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Grazetech Workforce updater for the VPS: fetches builds from the private GitHub repo.
 
-    eafs-update web       Admin website + employee APK (safe; also run every 10 minutes by a timer)
+    eafs-update web       Admin website + employee and admin APKs (safe; also run every 10 minutes by a timer)
     eafs-update backend   Backend: backup -> download -> build -> database upgrade -> health check,
                           with automatic rollback of code and image if the health check fails
     eafs-update self      Replace this updater with the latest version from the main branch
@@ -115,11 +115,17 @@ def sync_dir(src: Path, dst: Path, keep=()):
         path.chmod(0o755 if path.is_dir() else 0o644)
 
 
-# ------------------------------------------------------------------ admin website + APK
+# ------------------------------------------------------------------ admin website + APKs
+
+# (release asset, state file, description); each is served from admin-web/download/.
+APKS = (
+    ('grazetech-workforce.apk', 'employee-apk', 'employee APK'),
+    ('grazetech-workforce-admin.apk', 'admin-apk', 'admin APK'),
+)
 
 def update_web(quiet=False):
     assets = release_assets('apps-latest')
-    web, apk = assets.get('grazetech-workforce-admin-web.zip'), assets.get('grazetech-workforce.apk')
+    web = assets.get('grazetech-workforce-admin-web.zip')
     if not web:
         fail('No admin web build in the apps-latest release')
     changed = False
@@ -139,21 +145,26 @@ def update_web(quiet=False):
             sync_dir(unpacked, WEB, keep=('download',))
             write_state('admin-web', stamp(web))
             changed = True
-        if apk and stamp(apk) != read_state('employee-apk'):
-            say(f'New employee APK ({apk["updated_at"]}); publishing')
+        for asset_name, state_name, what in APKS:
+            apk = assets.get(asset_name)
+            if not apk or stamp(apk) == read_state(state_name):
+                continue
+            say(f'New {what} ({apk["updated_at"]}); publishing')
             target = WEB / 'download'
             target.mkdir(parents=True, exist_ok=True)
-            part = target / 'grazetech-workforce.apk.part'
+            part = target / (asset_name + '.part')
             download(apk, part)
             part.chmod(0o644)
-            part.replace(target / 'grazetech-workforce.apk')
+            part.replace(target / asset_name)
             target.chmod(0o755)
-            write_state('employee-apk', stamp(apk))
+            write_state(state_name, stamp(apk))
             changed = True
     if changed:
-        say('Website: https://attendance.grazetech.in  |  APK: https://attendance.grazetech.in/download/grazetech-workforce.apk')
+        say('Website: https://attendance.grazetech.in')
+        say('Employee app: https://attendance.grazetech.in/download/grazetech-workforce.apk')
+        say('Admin app:    https://attendance.grazetech.in/download/grazetech-workforce-admin.apk')
     elif not quiet:
-        say('Admin website and APK are already up to date')
+        say('Admin website and apps are already up to date')
 
 
 # ------------------------------------------------------------------ backend
@@ -278,6 +289,7 @@ def status():
     print('Backend commit    :', read_state('backend-commit') or 'not recorded (installed manually)')
     print('Admin website     :', read_state('admin-web') or 'not recorded')
     print('Employee APK      :', read_state('employee-apk') or 'not published yet')
+    print('Admin APK         :', read_state('admin-apk') or 'not published yet')
 
 
 def main(argv):

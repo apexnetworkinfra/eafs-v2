@@ -6,6 +6,7 @@ The VPS fetches new builds from the private GitHub repo itself; no laptop downlo
 | --- | --- | --- |
 | Admin website `attendance.grazetech.in` | Automatic every 10 minutes (systemd timer) | `sudo eafs-update web` to run now |
 | Employee APK `attendance.grazetech.in/download/grazetech-workforce.apk` | Automatic, with the website | — |
+| Admin APK `attendance.grazetech.in/download/grazetech-workforce-admin.apk` | Automatic, with the website | — |
 | Backend API | When you choose (about 1 minute downtime, may upgrade the database) | `sudo eafs-update backend` |
 | The updater itself | When told to | `sudo eafs-update self` |
 | What is installed | — | `sudo eafs-update status` |
