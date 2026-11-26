@@ -78,4 +78,5 @@ See `deployment/README.md` and `deployment/RESTORE.md`. Back up before every mig
 
 - Caddyfile on the host: `/opt/apps/proxy/Caddyfile` (bind-mounted into `grazetech-ansta-proxy` as `/etc/caddy/Caddyfile`). Back up before editing; always `caddy validate` before `caddy reload`.
 - Old Next.js attendance portal (`/opt/apps/grazetech-attendance-portal`) archived to `/opt/backups/grazetech-attendance-portal-src-20261126.tgz`; its test container `grazetech-eafs-private-test` is stopped. Remove the folder after v2 admin web is live.
-- VPS RAM is 7.8 GB with swap in use; about 12 old Grazetech website test containers use ~2 GB. Clean up after confirming which website container serves `grazetech.in`.
+- 26 Nov 2026: 21 unused Grazetech website containers stopped (restart policy set to `no`; `docker start <name>` restores one). RAM in use fell from 3.6 GB to 1.6 GB (6.2 GB available).
+- Live website `grazetech.in` is served by `grazetech-v3-service-content-test` (despite the name). Also live: `grazetech-hr-downloads`, `grazetech-premium-showroom`. Do not stop these.
