@@ -20,7 +20,7 @@ from reportlab.lib.pagesizes import A4
 from reportlab.lib.styles import ParagraphStyle
 from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 
-from .branding import company_name, logo_path
+from .branding import BRANCH_OFFICE, letter_address, letter_company, letter_contact, letter_logo
 
 TEAL = HexColor('#0F766E')
 INK = HexColor('#111827')
@@ -85,23 +85,30 @@ def _p(text: str, style) -> Paragraph:
 
 
 def _letterhead(number: str, issued: date, styles) -> list:
-    company = escape(company_name())
-    address = escape(_config('COMPANY_ADDRESS', '[Company address not configured]'))
-    left = [_p(f'<font name="Helvetica-Bold" size="15">{company}</font>', styles['body']),
-            _p(address, styles['small'])]
+    from reportlab.platypus import Image
+    company = escape(letter_company())
+    details = [_p(f'<font name="Helvetica-Bold" size="16">{company}</font>', styles['body']),
+               _p(escape(letter_address()), styles['small']), _p(escape(letter_contact()), styles['small'])]
+    logo_file = letter_logo()
+    logo = ''
+    if logo_file and Path(logo_file).exists():
+        logo = Image(logo_file)
+        logo._restrictSize(78, 58)
     right = [_p(f'Ref: <b>{escape(number)}</b>', styles['small']),
              _p(f'Date: <b>{escape(long_date(issued))}</b>', styles['small'])]
-    table = Table([[left, right]], colWidths=[A4[0] - 2 * MARGIN - 170, 170])
-    table.setStyle(TableStyle([('VALIGN', (0, 0), (-1, -1), 'TOP'), ('ALIGN', (1, 0), (1, 0), 'RIGHT'),
+    width = A4[0] - 2 * MARGIN
+    table = Table([[logo, details, right]], colWidths=[90, width - 90 - 140, 140])
+    table.setStyle(TableStyle([('VALIGN', (0, 0), (-1, -1), 'TOP'), ('ALIGN', (2, 0), (2, 0), 'RIGHT'),
                                ('LEFTPADDING', (0, 0), (-1, -1), 0), ('RIGHTPADDING', (0, 0), (-1, -1), 0),
-                               ('LINEBELOW', (0, 0), (-1, 0), 0.75, RULE), ('BOTTOMPADDING', (0, 0), (-1, -1), 14)]))
-    return [table, Spacer(1, 26)]
+                               ('RIGHTPADDING', (1, 0), (1, 0), 10),
+                               ('LINEBELOW', (0, 0), (-1, 0), 0.75, RULE), ('BOTTOMPADDING', (0, 0), (-1, -1), 12)]))
+    return [table, Spacer(1, 24)]
 
 
 def _signature(token: str, styles) -> Table:
     name = escape(_config('LETTER_SIGNATORY_NAME', '[Signatory name not configured]'))
     title = escape(_config('LETTER_SIGNATORY_TITLE', 'Authorised Signatory'))
-    company = escape(company_name())
+    company = escape(letter_company())
     signer = [_p(f'For <b>{company}</b>', styles['body']), Spacer(1, 30),
               _p('______________________________', styles['small']),
               _p(f'<b>{name}</b>', styles['cell']), _p(title, styles['small'])]
@@ -120,22 +127,15 @@ def _signature(token: str, styles) -> Table:
 
 
 def _page(number: str, issued: date):
-    logo = logo_path()
-
     def draw(canvas, doc):
         canvas.saveState()
         canvas.setFillColor(TEAL)
         canvas.rect(0, A4[1] - 10, A4[0], 10, fill=1, stroke=0)
-        if logo and Path(logo).exists():
-            try:
-                canvas.drawImage(logo, A4[0] - MARGIN - 110, A4[1] - 52, 110, 32, preserveAspectRatio=True,
-                                 anchor='ne', mask='auto')
-            except (OSError, ValueError):
-                pass
         canvas.setFillColor(TINT)
-        canvas.rect(0, 0, A4[0], 40, fill=1, stroke=0)
+        canvas.rect(0, 0, A4[0], 48, fill=1, stroke=0)
         canvas.setFillColor(HexColor('#115E59'))
-        canvas.setFont('Helvetica', 8)
+        canvas.setFont('Helvetica', 7.5)
+        canvas.drawString(MARGIN, 30, 'Branch Office: ' + BRANCH_OFFICE)
         canvas.drawString(MARGIN, 16, f'System-generated on {long_date(issued)} | Ref {number}')
         canvas.drawRightString(A4[0] - MARGIN, 16, f'Page {doc.page}')
         canvas.restoreState()
@@ -145,7 +145,7 @@ def _page(number: str, issued: date):
 def _build(story: list, title: str, number: str, issued: date) -> bytes:
     out = io.BytesIO()
     doc = SimpleDocTemplate(out, pagesize=A4, leftMargin=MARGIN, rightMargin=MARGIN, topMargin=MARGIN,
-                            bottomMargin=MARGIN, title=f'{title} {number}', author=company_name())
+                            bottomMargin=MARGIN, title=f'{title} {number}', author=letter_company())
     doc.build(story, onFirstPage=_page(number, issued), onLaterPages=_page(number, issued))
     return out.getvalue()
 
@@ -158,7 +158,7 @@ def relieving_letter(person: dict, exit_: dict, number: str, issued: date, token
     s = _styles()
     name = escape(person['name'])
     designation = escape(person.get('designation') or 'Employee')
-    company = escape(company_name())
+    company = escape(letter_company())
     story = _letterhead(number, issued, s)
     story += [
         _p('RELIEVING LETTER', s['title']), Spacer(1, 16),
@@ -187,7 +187,7 @@ def experience_certificate(person: dict, exit_: dict, start: date, number: str, 
     story += [
         _p('EXPERIENCE CERTIFICATE', s['title']), _p('To whom it may concern', s['subtitle']),
         _p(f'This is to certify that <b>{name}</b> (Employee ID <b>{escape(person["employee_code"])}</b>) worked with '
-           f'<b>{escape(company_name())}</b> as <b>{designation}</b> from <b>{escape(long_date(start))}</b> to '
+           f'<b>{escape(letter_company())}</b> as <b>{designation}</b> from <b>{escape(long_date(start))}</b> to '
            f'<b>{escape(long_date(end))}</b>, a total service of <b>{escape(service_length(start, end))}</b>.', s['body']),
         _p('During this period, their conduct and performance were found to be good.', s['body']),
         _p('We wish them every success in their future career.', s['body']),

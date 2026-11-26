@@ -19,7 +19,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from psycopg.types.json import Jsonb
 
 from . import letters_pdf
-from .branding import company_name
+from .branding import letter_company as company_name
 from .db import database
 from .identity import lock_identity
 from .security import audit, current_employee
