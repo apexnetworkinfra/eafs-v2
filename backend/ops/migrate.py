@@ -1,6 +1,9 @@
 """Fresh production schema only. No imported data, sample users or bootstrap."""
 from app.db import database
+from pathlib import Path
 from app.migrate import apply_migrations
+
+LATEST=len(list((Path(__file__).resolve().parents[1]/'migrations').glob('*.sql')))
 
 def grant_runtime(conn,schema='workforce',runtime='workforce_runtime'):
     from psycopg import sql
@@ -22,6 +25,6 @@ if __name__=='__main__':
             raise RuntimeError('Fresh initialization refused: employee records already exist. Use a separately reviewed upgrade procedure.')
         apply_migrations(conn)
         versions=[row['version'] for row in conn.execute('SELECT version FROM schema_migrations ORDER BY version')]
-        if versions!=list(range(1,18)):raise RuntimeError('Expected migrations001–017 only')
+        if versions!=list(range(1,LATEST+1)):raise RuntimeError(f'Expected migrations 001–{LATEST:03d} only')
         grant_runtime(conn)
-    print('Fresh schema001–017 initialized; runtime grants applied. No employee accounts created.')
+    print(f'Fresh schema 001–{LATEST:03d} initialized; runtime grants applied. No employee accounts created.')
