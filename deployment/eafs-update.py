@@ -11,6 +11,7 @@ Needs a read-only GitHub token in /etc/grazetech-workforce/github-token (root on
 Never prints the token or any secret.
 """
 import hashlib
+import fcntl
 import json
 import os
 import shutil
@@ -283,6 +284,17 @@ def main(argv):
     if os.geteuid() != 0:
         fail('Run with sudo')
     command = argv[0] if argv else ''
+    if command in ('web', 'backend', 'self'):
+        # One update at a time: the 10-minute timer and a manual run must not overlap.
+        STATE.mkdir(parents=True, exist_ok=True)
+        lock = open(STATE / '.lock', 'w')
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            if command == 'web' and '--quiet' in argv:
+                return 0
+            say('Another update is running; waiting for it to finish')
+            fcntl.flock(lock, fcntl.LOCK_EX)
     if command == 'web':
         update_web(quiet='--quiet' in argv)
     elif command == 'backend':
