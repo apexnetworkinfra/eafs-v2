@@ -35,7 +35,7 @@ class DocumentsV2Tests(unittest.TestCase):
     # ------------------------------------------------------------ helpers
     def body(self, **changes):
         day = str(today())
-        data = {'resignation_date': day, 'last_working_day': day, 'reason': 'RESIGNED', 'conduct': 'GOOD',
+        data = {'resignation_date': day, 'last_working_day': day, 'reason': 'RESIGNED',
                 'checklist': {'id_card_returned': True, 'assets_returned': True, 'handover_completed': True},
                 'final_salary_not_applicable': True}
         data.update(changes)
@@ -94,10 +94,27 @@ class DocumentsV2Tests(unittest.TestCase):
         self.execute('UPDATE employees SET active=true WHERE id=%s', (self.emp['id'],))
         self.assertEqual(self.relieve().status_code, 409)
 
-    def test_only_manager_may_relieve(self):
-        self.assertEqual(self.relieve(token=self.hr(self.north)).status_code, 403)
+    def test_who_may_relieve(self):
+        # Employees never; HR/Admin of another branch cannot even see the employee.
         self.assertEqual(self.relieve(token=self.emp_token).status_code, 403)
+        self.assertEqual(self.relieve(token=self.hr(self.south)).status_code, 404)
         self.assertEqual(self.execute('SELECT count(*) FROM relievings')[0][0], 0)
+
+    def test_branch_hr_relieves_own_branch_employee(self):
+        r = self.relieve(token=self.hr(self.north))
+        self.assertEqual(r.status_code, 201, r.text)
+        self.assertEqual(len(r.json()['documents']), 2)
+
+    def test_fixed_letter_wording_carries_name_and_designation(self):
+        data = self.relieve().json()
+        letter = next(d for d in data['documents'] if d['kind'] == 'EXPERIENCE_LETTER')
+        pdf = self.client.get(letter['download'], headers=self.headers())
+        text = ''.join(p.extract_text() for p in PdfReader(io.BytesIO(pdf.content)).pages)
+        self.assertIn('conduct and performance were found to be good', text)
+        self.assertIn('Employee', text)  # fixture name
+
+    def test_conduct_is_not_an_input(self):
+        self.assertEqual(self.relieve(conduct='GOOD').status_code, 422)
 
     def test_validation_rules(self):
         self.assertEqual(self.relieve(checklist={'id_card_returned': True, 'assets_returned': False,

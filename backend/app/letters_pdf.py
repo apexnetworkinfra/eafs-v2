@@ -29,12 +29,6 @@ TINT = HexColor('#F0FDFA')
 RULE = HexColor('#CBD5E1')
 MARGIN = 72  # 0.75 in
 
-REASON_TEXT = {
-    'RESIGNED': 'following acceptance of {his_her} resignation dated {resignation}',
-    'CONTRACT_ENDED': 'on completion of {his_her} contract',
-    'TERMINATED': 'as per the decision of the management',
-}
-CONDUCT_TEXT = {'GOOD': 'good', 'SATISFACTORY': 'satisfactory'}
 
 
 def _fonts():
@@ -157,52 +151,45 @@ def _build(story: list, title: str, number: str, issued: date) -> bytes:
 
 
 def relieving_letter(person: dict, exit_: dict, number: str, issued: date, token: str) -> bytes:
-    """person: name, employee_code, designation, branch_name. exit_: resignation_date, last_working_day, reason."""
+    """Fixed standard wording for every employee; only the personal details below change.
+
+    person: name, employee_code, designation. exit_: last_working_day.
+    """
     s = _styles()
-    his_her = 'their'
     name = escape(person['name'])
-    reason = REASON_TEXT[exit_['reason']].format(his_her=his_her, resignation=escape(long_date(exit_['resignation_date'])))
     designation = escape(person.get('designation') or 'Employee')
+    company = escape(company_name())
     story = _letterhead(number, issued, s)
     story += [
         _p('RELIEVING LETTER', s['title']), Spacer(1, 16),
-        _p(f'To,<br/><b>{name}</b><br/>Employee ID: {escape(person["employee_code"])}', s['body']),
+        _p(f'To,<br/><b>{name}</b><br/>{designation}<br/>Employee ID: {escape(person["employee_code"])}', s['body']),
         _p(f'Dear {name},', s['body']),
-        _p(f'This is to confirm that you are relieved from your duties as <b>{designation}</b> at our '
-           f'<b>{escape(person["branch_name"])}</b> branch with effect from the close of business on '
-           f'<b>{escape(long_date(exit_["last_working_day"]))}</b>, {reason}.', s['body']),
+        _p(f'This is to certify that you have been relieved from your duties as <b>{designation}</b> with '
+           f'<b>{company}</b> with effect from the close of business on '
+           f'<b>{escape(long_date(exit_["last_working_day"]))}</b>.', s['body']),
         _p('We confirm that you have completed the handover of your responsibilities and the clearance '
-           'formalities recorded by the company, and that your final salary has been settled.', s['body']),
-        _p('We thank you for your contribution to the organisation and wish you success in your future endeavours.',
-           s['body']),
+           'formalities of the company.', s['body']),
+        _p('We thank you for your services and wish you every success in your future endeavours.', s['body']),
         Spacer(1, 24), _signature(token, s)]
     return _build(story, 'Relieving Letter', number, issued)
 
 
-def experience_certificate(person: dict, exit_: dict, history: list, number: str, issued: date, token: str) -> bytes:
-    """history: list of {designation, branch_name, start, end} in date order (one row today; transfers add rows)."""
+def experience_certificate(person: dict, exit_: dict, start: date, number: str, issued: date, token: str) -> bytes:
+    """Fixed standard wording for every employee; only the personal details below change.
+
+    person: name, employee_code, designation. exit_: last_working_day. start: joining date.
+    """
     s = _styles()
     name = escape(person['name'])
-    start = history[0]['start']
+    designation = escape(person.get('designation') or 'Employee')
     end = exit_['last_working_day']
     story = _letterhead(number, issued, s)
     story += [
         _p('EXPERIENCE CERTIFICATE', s['title']), _p('To whom it may concern', s['subtitle']),
-        _p(f'This is to certify that <b>{name}</b> (Employee ID <b>{escape(person["employee_code"])}</b>) was employed '
-           f'with <b>{escape(company_name())}</b> from <b>{escape(long_date(start))}</b> to '
-           f'<b>{escape(long_date(end))}</b>, a total service of <b>{escape(service_length(start, end))}</b>.', s['body'])]
-    rows = [[_p('Designation', s['cellhead']), _p('Branch', s['cellhead']), _p('From', s['cellhead']), _p('To', s['cellhead'])]]
-    for item in history:
-        rows.append([_p(escape(item.get('designation') or 'Employee'), s['cell']), _p(escape(item['branch_name']), s['cell']),
-                     _p(escape(long_date(item['start'])), s['cell']), _p(escape(long_date(item['end'])), s['cell'])])
-    table = Table(rows, colWidths=[150, 120, 90, 91], repeatRows=1)
-    table.setStyle(TableStyle([('GRID', (0, 0), (-1, -1), 1, RULE), ('BACKGROUND', (0, 0), (-1, 0), TINT),
-                               ('VALIGN', (0, 0), (-1, -1), 'MIDDLE'), ('TOPPADDING', (0, 0), (-1, -1), 7),
-                               ('BOTTOMPADDING', (0, 0), (-1, -1), 7)]))
-    story += [table, Spacer(1, 16)]
-    conduct = CONDUCT_TEXT.get(exit_['conduct'])
-    if conduct:
-        story.append(_p(f'During this period, {name}\'s conduct was <b>{conduct}</b>.', s['body']))
-    story += [_p('This certificate is issued on request. We wish them every success in their career.', s['body']),
-              Spacer(1, 24), _signature(token, s)]
+        _p(f'This is to certify that <b>{name}</b> (Employee ID <b>{escape(person["employee_code"])}</b>) worked with '
+           f'<b>{escape(company_name())}</b> as <b>{designation}</b> from <b>{escape(long_date(start))}</b> to '
+           f'<b>{escape(long_date(end))}</b>, a total service of <b>{escape(service_length(start, end))}</b>.', s['body']),
+        _p('During this period, their conduct and performance were found to be good.', s['body']),
+        _p('We wish them every success in their future career.', s['body']),
+        Spacer(1, 24), _signature(token, s)]
     return _build(story, 'Experience Certificate', number, issued)

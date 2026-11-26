@@ -4,7 +4,7 @@ Access rules (server-side, every request):
 - Manager: every employee and branch.
 - Location HR/Admin: employees of their own branch only; never payslips (no salary access).
 - Employee: their own journey and documents only; never other employees' records.
-Relieving is Manager-only until the client confirms whether HR/Admin may initiate it.
+Relieving: the Manager (any branch) or the Location HR/Admin (own branch only), confirmed 26 Nov 2026.
 """
 import hashlib
 import secrets
@@ -206,7 +206,6 @@ class Relieve(BaseModel):
     resignation_date: date
     last_working_day: date
     reason: Literal['RESIGNED', 'CONTRACT_ENDED', 'TERMINATED']
-    conduct: Literal['GOOD', 'SATISFACTORY', 'NOT_STATED'] = 'GOOD'
     internal_remarks: str = Field(default='', max_length=2000)
     checklist: Checklist
     final_salary_not_applicable: bool = False
@@ -218,9 +217,11 @@ def relieve(employee_id: UUID, body: Relieve, actor=Depends(current_employee)):
     with database() as conn:
         lock_identity(conn)  # Serialized with login/logout so no new session can race the deactivation.
         user = live(conn, actor)
-        if user['role'] != 'MANAGER':
-            raise HTTPException(403, 'Only the Manager can relieve an employee')
-        person = scoped_employee(conn, user, employee_id, lock=True)
+        if user['role'] not in MANAGEMENT:
+            raise HTTPException(403, 'Only the Manager or the branch HR/Admin can relieve an employee')
+        person = scoped_employee(conn, user, employee_id, lock=True)  # HR/Admin: own branch only (404 otherwise)
+        if person['id'] == user['id']:
+            raise HTTPException(403, 'You cannot relieve your own account')
         if person['role'] != 'EMPLOYEE' or not person['employee_code']:
             raise HTTPException(409, 'Only employees with a permanent Employee ID can be relieved')
         if conn.execute('SELECT 1 FROM relievings WHERE employee_id=%s', (employee_id,)).fetchone():
@@ -257,15 +258,14 @@ def relieve(employee_id: UUID, body: Relieve, actor=Depends(current_employee)):
             'INSERT INTO relievings(employee_id,branch_id,resignation_date,last_working_day,reason,conduct,'
             'internal_remarks,checklist,final_salary_status,confirmed_by) VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) '
             'RETURNING *',
-            (employee_id, person['branch_id'], body.resignation_date, body.last_working_day, body.reason, body.conduct,
+            (employee_id, person['branch_id'], body.resignation_date, body.last_working_day, body.reason, 'NOT_STATED',
              body.internal_remarks, Jsonb(body.checklist.model_dump()), 'PAID' if final_paid else 'NOT_APPLICABLE',
              user['id'])).fetchone()
 
         issued = today
         snapshot_person = {'name': person['name'], 'employee_code': person['employee_code'],
                            'designation': designation, 'branch_name': person['branch_name'] or ''}
-        exit_facts = {'resignation_date': body.resignation_date, 'last_working_day': body.last_working_day,
-                      'reason': body.reason, 'conduct': body.conduct}
+        exit_facts = {'resignation_date': body.resignation_date, 'last_working_day': body.last_working_day}
         history = [{'designation': designation, 'branch_name': person['branch_name'] or '', 'start': start,
                     'end': body.last_working_day}]
         created = []
@@ -276,7 +276,7 @@ def relieve(employee_id: UUID, body: Relieve, actor=Depends(current_employee)):
                 if kind == 'RELIEVING_LETTER':
                     content = letters_pdf.relieving_letter(snapshot_person, exit_facts, number, issued, token)
                 else:
-                    content = letters_pdf.experience_certificate(snapshot_person, exit_facts, history, number, issued,
+                    content = letters_pdf.experience_certificate(snapshot_person, exit_facts, start, number, issued,
                                                                  token)
             except Exception:
                 raise HTTPException(503, 'Letter generation failed; nothing was changed. Retry.')
@@ -294,7 +294,7 @@ def relieve(employee_id: UUID, body: Relieve, actor=Depends(current_employee)):
                      (employee_id,))
         audit(conn, user['id'], 'EMPLOYEE_RELIEVED', exit_row['id'])
         return {'relieving': {k: exit_row[k] for k in ('id', 'employee_id', 'resignation_date', 'last_working_day',
-                                                        'reason', 'conduct', 'final_salary_status', 'created_at')},
+                                                        'reason', 'final_salary_status', 'confirmed_by', 'created_at')},
                 'documents': created}
 
 
