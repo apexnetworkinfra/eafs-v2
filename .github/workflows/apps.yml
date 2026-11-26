@@ -1,0 +1,73 @@
+name: apps
+
+on:
+  push:
+    paths: ["apps/**", "packages/**", ".github/workflows/apps.yml"]
+  pull_request:
+    paths: ["apps/**", "packages/**", ".github/workflows/apps.yml"]
+  workflow_dispatch:
+
+jobs:
+  admin-web:
+    name: Admin web app
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/admin
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - name: Add web platform files (keeps lib/ and pubspec.yaml)
+        run: flutter create --platforms=web --org in.grazetech --project-name eafs_admin .
+      - name: Branding
+        run: |
+          sed -i 's#<title>.*</title>#<title>Grazetech Workforce Admin</title>#' web/index.html
+          sed -i 's#"name": "eafs_admin"#"name": "Grazetech Workforce Admin"#; s#"short_name": "eafs_admin"#"short_name": "GW Admin"#' web/manifest.json
+      - run: flutter pub get
+      - run: flutter analyze --no-fatal-infos --no-fatal-warnings
+      - run: flutter test
+      - run: flutter build web --release
+      - uses: actions/upload-artifact@v4
+        with:
+          name: admin-web
+          path: apps/admin/build/web
+          retention-days: 30
+
+  employee-apk:
+    name: Employee Android APK
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/employee
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - name: Add Android platform files (keeps lib/ and pubspec.yaml)
+        run: flutter create --platforms=android --org in.grazetech --project-name eafs_employee .
+      - name: App name and permissions (internet, location)
+        run: |
+          M=android/app/src/main/AndroidManifest.xml
+          sed -i 's#android:label="eafs_employee"#android:label="Grazetech Workforce"#' "$M"
+          sed -i '0,/<application/s##<uses-permission android:name="android.permission.INTERNET"/>\n    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION"/>\n    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION"/>\n    <application#' "$M"
+          grep -n "uses-permission\|android:label" "$M"
+      - run: flutter pub get
+      - run: flutter analyze --no-fatal-infos --no-fatal-warnings
+      - run: flutter test
+      - name: Build APK (talks to the live API unless EAFS_API_URL is set as a repo variable)
+        run: flutter build apk --release --dart-define=EAFS_API_URL=${{ vars.EAFS_API_URL || 'https://api-attendance.grazetech.in' }}
+      - run: mv build/app/outputs/flutter-apk/app-release.apk build/app/outputs/flutter-apk/grazetech-workforce.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: employee-apk
+          path: apps/employee/build/app/outputs/flutter-apk/grazetech-workforce.apk
+          retention-days: 30
