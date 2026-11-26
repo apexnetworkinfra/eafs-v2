@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:google_fonts/google_fonts.dart';
 
 import 'tokens.dart';
 
@@ -12,10 +11,11 @@ abstract final class EafsTheme {
       surface: EafsColors.surface,
       error: EafsColors.danger,
     );
-    final text = GoogleFonts.interTextTheme().apply(
-      bodyColor: EafsColors.ink,
-      displayColor: EafsColors.ink,
-    );
+    // System font (Roboto on Android, Segoe UI on Windows, SF on iPhone): no runtime download.
+    final text = Typography.material2021(platform: TargetPlatform.android).black.apply(
+          bodyColor: EafsColors.ink,
+          displayColor: EafsColors.ink,
+        );
 
     return ThemeData(
       useMaterial3: true,
@@ -28,7 +28,7 @@ abstract final class EafsTheme {
         elevation: 0,
         centerTitle: false,
       ),
-      cardTheme: CardTheme(
+      cardTheme: CardThemeData(
         color: EafsColors.surface,
         elevation: 0,
         margin: EdgeInsets.zero,

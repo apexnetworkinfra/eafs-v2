@@ -1,0 +1,89 @@
+name: apps
+
+on:
+  push:
+    paths: ["apps/**", "packages/**", ".github/workflows/apps.yml"]
+  pull_request:
+    paths: ["apps/**", "packages/**", ".github/workflows/apps.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: write  # publish builds to the "apps-latest" pre-release (artifact storage is full)
+
+jobs:
+  admin-web:
+    name: Admin web app
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/admin
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - name: Add web platform files (keeps lib/ and pubspec.yaml)
+        run: flutter create --platforms=web --org in.grazetech --project-name eafs_admin .
+      - name: Branding
+        run: |
+          sed -i 's#<title>.*</title>#<title>Grazetech Workforce Admin</title>#' web/index.html
+          sed -i 's#"name": "eafs_admin"#"name": "Grazetech Workforce Admin"#; s#"short_name": "eafs_admin"#"short_name": "GW Admin"#' web/manifest.json
+      - run: flutter pub get
+      - run: flutter analyze --no-fatal-infos --no-fatal-warnings
+      - run: flutter test
+      - run: flutter build web --release
+      - run: cd build/web && zip -qr ../../grazetech-workforce-admin-web.zip .
+      - name: Publish to the apps-latest pre-release
+        if: github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create apps-latest --prerelease --title "Latest app builds" --target "${{ github.sha }}" \
+            --notes "Automatic builds from GitHub. Employee app: grazetech-workforce.apk (install on Android). Admin web app: grazetech-workforce-admin-web.zip (deploy to attendance.grazetech.in)." 2>/dev/null || true
+          gh release upload apps-latest grazetech-workforce-admin-web.zip --clobber
+
+  employee-apk:
+    name: Employee Android APK
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/employee
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - name: Add Android platform files (keeps lib/ and pubspec.yaml)
+        run: flutter create --platforms=android --org in.grazetech --project-name eafs_employee .
+      - name: App name and permissions (internet, location)
+        run: |
+          M=android/app/src/main/AndroidManifest.xml
+          sed -i 's#android:label="eafs_employee"#android:label="Grazetech Workforce"#' "$M"
+          sed -i '0,/<application/s##<uses-permission android:name="android.permission.INTERNET"/>\n    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION"/>\n    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION"/>\n    <application#' "$M"
+          grep -n "uses-permission\|android:label" "$M"
+      - name: Skip Android lint on release builds (lint crashes inside the image_picker plugin)
+        run: |
+          G=android/app/build.gradle.kts
+          sed -i '0,/^android {/s//android {\n    lint {\n        checkReleaseBuilds = false\n        abortOnError = false\n    }/' "$G"
+          sed -n '1,25p' "$G"
+      - run: flutter pub get
+      - run: flutter analyze --no-fatal-infos --no-fatal-warnings
+      - run: flutter test
+      - name: Build APK (talks to the live API unless EAFS_API_URL is set as a repo variable)
+        run: flutter build apk --release --dart-define=EAFS_API_URL=${{ vars.EAFS_API_URL || 'https://api-attendance.grazetech.in' }}
+      - run: mv build/app/outputs/flutter-apk/app-release.apk grazetech-workforce.apk
+      - name: Publish to the apps-latest pre-release
+        if: github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create apps-latest --prerelease --title "Latest app builds" --target "${{ github.sha }}" \
+            --notes "Automatic builds from GitHub. Employee app: grazetech-workforce.apk (install on Android). Admin web app: grazetech-workforce-admin-web.zip (deploy to attendance.grazetech.in)." 2>/dev/null || true
+          sleep 5
+          gh release upload apps-latest grazetech-workforce.apk --clobber
