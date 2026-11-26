@@ -3,28 +3,30 @@ import 'package:flutter/material.dart';
 import '../api/api_client.dart';
 import '../theme/tokens.dart';
 
-/// White rounded card with soft shadow, as in the screen designs.
+/// Card from the design brief: surface colour, subtle border, 12px corners, no heavy shadow.
 class EafsCard extends StatelessWidget {
-  const EafsCard({super.key, required this.child, this.padding = const EdgeInsets.all(EafsSpace.lg), this.onTap});
+  const EafsCard({super.key, required this.child, this.padding = const EdgeInsets.all(EafsSpace.lg), this.onTap,
+    this.radius = EafsRadius.card, this.color});
   final Widget child;
   final EdgeInsetsGeometry padding;
   final VoidCallback? onTap;
+  final double radius;
+  final Color? color;
 
   @override
   Widget build(BuildContext context) {
-    final body = Padding(padding: padding, child: child);
-    return Container(
-      decoration: BoxDecoration(
-        color: EafsColors.surface,
-        borderRadius: BorderRadius.circular(EafsRadius.card),
-        boxShadow: const [BoxShadow(color: Color(0x0F0F172A), blurRadius: 3, offset: Offset(0, 1))],
-      ),
+    final c = context.gw;
+    final shape = RoundedRectangleBorder(
+      borderRadius: BorderRadius.circular(radius),
+      side: BorderSide(color: c.border),
+    );
+    return Material(
+      color: color ?? c.surface,
+      shape: shape,
+      clipBehavior: Clip.antiAlias,
       child: onTap == null
-          ? body
-          : Material(
-              color: Colors.transparent,
-              borderRadius: BorderRadius.circular(EafsRadius.card),
-              child: InkWell(borderRadius: BorderRadius.circular(EafsRadius.card), onTap: onTap, child: body)),
+          ? Padding(padding: padding, child: child)
+          : InkWell(onTap: onTap, child: Padding(padding: padding, child: child)),
     );
   }
 }
@@ -44,14 +46,14 @@ class EmptyState extends StatelessWidget {
           Container(
             width: 64,
             height: 64,
-            decoration: BoxDecoration(color: EafsColors.primarySoft, borderRadius: BorderRadius.circular(20)),
-            child: Icon(icon, color: EafsColors.primary, size: 30),
+            decoration: BoxDecoration(color: context.gw.accentSoft, borderRadius: BorderRadius.circular(16)),
+            child: Icon(icon, color: context.gw.accent, size: 30),
           ),
           const SizedBox(height: EafsSpace.lg),
           Text(title, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600), textAlign: TextAlign.center),
           if (message != null) ...[
             const SizedBox(height: EafsSpace.sm),
-            Text(message!, style: const TextStyle(color: EafsColors.muted), textAlign: TextAlign.center),
+            Text(message!, style: TextStyle(color: context.gw.muted), textAlign: TextAlign.center),
           ],
         ]),
       ),
@@ -105,7 +107,7 @@ void showMessage(BuildContext context, Object message, {bool error = false}) {
   final text = message is EafsApiException ? message.message : '$message';
   ScaffoldMessenger.of(context).showSnackBar(SnackBar(
     content: Text(text),
-    backgroundColor: error ? EafsColors.dangerInk : EafsColors.ink,
+    backgroundColor: error ? EafsColors.dangerInk : EafsColors.navy,
     behavior: SnackBarBehavior.floating,
   ));
 }
@@ -120,7 +122,7 @@ class InfoRow extends StatelessWidget {
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 6),
       child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        SizedBox(width: 130, child: Text(label, style: const TextStyle(color: EafsColors.muted, fontSize: 13))),
+        SizedBox(width: 130, child: Text(label, style: TextStyle(color: context.gw.muted, fontSize: 13))),
         Expanded(child: Text(value.isEmpty ? '—' : value, style: const TextStyle(fontWeight: FontWeight.w500))),
       ]),
     );

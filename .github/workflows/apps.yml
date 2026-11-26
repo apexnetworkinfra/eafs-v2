@@ -29,6 +29,18 @@ jobs:
         run: |
           sed -i 's#<title>.*</title>#<title>Grazetech Workforce Admin</title>#' web/index.html
           sed -i 's#"name": "eafs_admin"#"name": "Grazetech Workforce Admin"#; s#"short_name": "eafs_admin"#"short_name": "GW Admin"#' web/manifest.json
+      - name: Inter font (SIL OFL; not stored in git)
+        working-directory: packages/eafs_core
+        run: |
+          set -e
+          curl -fsSL -o /tmp/inter.zip https://github.com/rsms/inter/releases/download/v4.1/Inter-4.1.zip
+          mkdir -p /tmp/inter && unzip -q -o /tmp/inter.zip -d /tmp/inter
+          for w in Regular Medium SemiBold Bold; do
+            f=$(find /tmp/inter -name "Inter-$w.ttf" | head -1)
+            test -n "$f" || { echo "Inter-$w.ttf not found in the release zip"; exit 1; }
+            cp "$f" fonts/
+          done
+          ls -l fonts
       - run: flutter pub get
       - run: flutter analyze --no-fatal-infos --no-fatal-warnings
       - run: flutter test
@@ -72,6 +84,18 @@ jobs:
           G=android/app/build.gradle.kts
           sed -i '0,/^android {/s//android {\n    lint {\n        checkReleaseBuilds = false\n        abortOnError = false\n    }/' "$G"
           sed -n '1,25p' "$G"
+      - name: Inter font (SIL OFL; not stored in git)
+        working-directory: packages/eafs_core
+        run: |
+          set -e
+          curl -fsSL -o /tmp/inter.zip https://github.com/rsms/inter/releases/download/v4.1/Inter-4.1.zip
+          mkdir -p /tmp/inter && unzip -q -o /tmp/inter.zip -d /tmp/inter
+          for w in Regular Medium SemiBold Bold; do
+            f=$(find /tmp/inter -name "Inter-$w.ttf" | head -1)
+            test -n "$f" || { echo "Inter-$w.ttf not found in the release zip"; exit 1; }
+            cp "$f" fonts/
+          done
+          ls -l fonts
       - run: flutter pub get
       - run: flutter analyze --no-fatal-infos --no-fatal-warnings
       - run: flutter test

@@ -75,10 +75,10 @@ class _ChangePasswordPageState extends State<ChangePasswordPage> {
             constraints: const BoxConstraints(maxWidth: 420),
             child: ListView(padding: const EdgeInsets.all(EafsSpace.xl), children: [
               if (widget.firstLogin)
-                const Padding(
-                  padding: EdgeInsets.only(bottom: EafsSpace.xl),
+                Padding(
+                  padding: const EdgeInsets.only(bottom: EafsSpace.xl),
                   child: Text('For your security, replace the temporary password from HR before using the app.',
-                      style: TextStyle(color: EafsColors.muted)),
+                      style: TextStyle(color: context.gw.muted)),
                 ),
               _field(widget.firstLogin ? 'Temporary password' : 'Current password', _current),
               _field('New password (at least 12 characters)', _next),

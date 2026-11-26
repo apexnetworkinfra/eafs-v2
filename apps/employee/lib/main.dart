@@ -14,19 +14,26 @@ class EmployeeApp extends StatefulWidget {
 
 class _EmployeeAppState extends State<EmployeeApp> {
   final session = EafsSession();
+  // Approved design: the employee app opens in dark mode; Profile › Appearance changes it.
+  final appearance = EafsAppearance(initial: ThemeMode.dark);
 
   @override
   void initState() {
     super.initState();
+    appearance.load();
     session.restore();
   }
 
   @override
   Widget build(BuildContext context) {
-    return MaterialApp(
+    return ListenableBuilder(
+      listenable: appearance,
+      builder: (context, _) => MaterialApp(
       title: 'Grazetech Workforce',
       debugShowCheckedModeBanner: false,
       theme: EafsTheme.light(),
+      darkTheme: EafsTheme.dark(),
+      themeMode: appearance.mode,
       home: ListenableBuilder(
         listenable: session,
         builder: (context, _) {
@@ -39,7 +46,7 @@ class _EmployeeAppState extends State<EmployeeApp> {
                 session: session,
                 title: 'Welcome',
                 identifierLabel: 'Employee ID',
-                identifierHint: 'e.g. EAF000042');
+                identifierHint: 'As given by HR, e.g. GTTEST-001');
           }
           if (user.mustChangePassword) return ChangePasswordPage(session: session, firstLogin: true);
           if (!user.isEmployee) {
@@ -55,9 +62,10 @@ class _EmployeeAppState extends State<EmployeeApp> {
               ),
             );
           }
-          return EmployeeShell(session: session);
+          return EmployeeShell(session: session, appearance: appearance);
         },
       ),
+    ),
     );
   }
 }
