@@ -1,9 +1,8 @@
 """Relieving letter and experience certificate PDFs (A4, company letterhead, QR verification).
 
-Company details come from configuration only (COMPANY_NAME, COMPANY_ADDRESS,
-COMPANY_LOGO_PATH, LETTER_SIGNATORY_NAME, LETTER_SIGNATORY_TITLE). Nothing is invented:
-missing values print as a visible placeholder so an unconfigured letter is never mistaken
-for a finished one.
+Letterhead defaults to the Grazetech company details in branding.py (overridable by
+environment). The signatory comes from the employee's branch, set per location by the
+Manager; relieving is refused until it is set, so no letter carries a placeholder name.
 """
 import io
 import os
@@ -105,9 +104,10 @@ def _letterhead(number: str, issued: date, styles) -> list:
     return [table, Spacer(1, 24)]
 
 
-def _signature(token: str, styles) -> Table:
-    name = escape(_config('LETTER_SIGNATORY_NAME', '[Signatory name not configured]'))
-    title = escape(_config('LETTER_SIGNATORY_TITLE', 'Authorised Signatory'))
+def _signature(token: str, styles, signatory: dict) -> Table:
+    """signatory: {'name', 'title'} of the employee's branch (set per location by the Manager)."""
+    name = escape(signatory['name'])
+    title = escape(signatory['title'])
     company = escape(letter_company())
     signer = [_p(f'For <b>{company}</b>', styles['body']), Spacer(1, 30),
               _p('______________________________', styles['small']),
@@ -150,7 +150,7 @@ def _build(story: list, title: str, number: str, issued: date) -> bytes:
     return out.getvalue()
 
 
-def relieving_letter(person: dict, exit_: dict, number: str, issued: date, token: str) -> bytes:
+def relieving_letter(person: dict, exit_: dict, number: str, issued: date, token: str, signatory: dict) -> bytes:
     """Fixed standard wording for every employee; only the personal details below change.
 
     person: name, employee_code, designation. exit_: last_working_day.
@@ -170,11 +170,12 @@ def relieving_letter(person: dict, exit_: dict, number: str, issued: date, token
         _p('We confirm that you have completed the handover of your responsibilities and the clearance '
            'formalities of the company.', s['body']),
         _p('We thank you for your services and wish you every success in your future endeavours.', s['body']),
-        Spacer(1, 24), _signature(token, s)]
+        Spacer(1, 24), _signature(token, s, signatory)]
     return _build(story, 'Relieving Letter', number, issued)
 
 
-def experience_certificate(person: dict, exit_: dict, start: date, number: str, issued: date, token: str) -> bytes:
+def experience_certificate(person: dict, exit_: dict, start: date, number: str, issued: date, token: str,
+                           signatory: dict) -> bytes:
     """Fixed standard wording for every employee; only the personal details below change.
 
     person: name, employee_code, designation. exit_: last_working_day. start: joining date.
@@ -191,5 +192,5 @@ def experience_certificate(person: dict, exit_: dict, start: date, number: str, 
            f'<b>{escape(long_date(end))}</b>, a total service of <b>{escape(service_length(start, end))}</b>.', s['body']),
         _p('During this period, their conduct and performance were found to be good.', s['body']),
         _p('We wish them every success in their future career.', s['body']),
-        Spacer(1, 24), _signature(token, s)]
+        Spacer(1, 24), _signature(token, s, signatory)]
     return _build(story, 'Experience Certificate', number, issued)

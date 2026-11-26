@@ -192,6 +192,48 @@ def download(document_id: UUID, actor=Depends(current_employee)):
                     headers={'Content-Disposition': f'attachment; filename="{doc["number"]}.pdf"'})
 
 
+# ---------------------------------------------------------------- branch letter signatory
+
+class Signatory(BaseModel):
+    model_config = ConfigDict(extra='forbid', str_strip_whitespace=True)
+    name: str = Field(min_length=1, max_length=150)
+    title: str = Field(min_length=1, max_length=150)
+
+
+def _branch_signatory(conn, user, branch_id):
+    if not (user['role'] == 'MANAGER' or (user['role'] == 'LOCATION_ADMIN' and user.get('branch_id') == branch_id)):
+        raise HTTPException(404, 'Branch unavailable')
+    row = conn.execute('SELECT id,name,letter_signatory_name,letter_signatory_title FROM branches WHERE id=%s',
+                       (branch_id,)).fetchone()
+    if not row:
+        raise HTTPException(404, 'Branch unavailable')
+    return {'branch_id': row['id'], 'branch_name': row['name'], 'name': row['letter_signatory_name'],
+            'title': row['letter_signatory_title']}
+
+
+@router.get('/branches/{branch_id}/letter-signatory')
+def get_signatory(branch_id: UUID, actor=Depends(current_employee)):
+    with database() as conn:
+        user = live(conn, actor)
+        if user['role'] not in MANAGEMENT:
+            raise HTTPException(403, 'Administrator access required')
+        return _branch_signatory(conn, user, branch_id)
+
+
+@router.put('/branches/{branch_id}/letter-signatory')
+def set_signatory(branch_id: UUID, body: Signatory, actor=Depends(current_employee)):
+    """Who signs relieving letters and experience certificates for this location (Manager only)."""
+    with database() as conn:
+        user = live(conn, actor)
+        if user['role'] != 'MANAGER':
+            raise HTTPException(403, 'Only the Manager can set a branch letter signatory')
+        _branch_signatory(conn, user, branch_id)
+        conn.execute('UPDATE branches SET letter_signatory_name=%s,letter_signatory_title=%s,'
+                     'updated_at=clock_timestamp() WHERE id=%s', (body.name, body.title, branch_id))
+        audit(conn, user['id'], 'BRANCH_LETTER_SIGNATORY_SET', branch_id)
+        return _branch_signatory(conn, user, branch_id)
+
+
 # ---------------------------------------------------------------- relieving
 
 class Checklist(BaseModel):
@@ -248,6 +290,12 @@ def relieve(employee_id: UUID, body: Relieve, actor=Depends(current_employee)):
         if not final_paid and not body.final_salary_not_applicable:
             raise HTTPException(409, "Mark the final month's salary Paid first, or confirm that salary is not applicable")
 
+        signer = conn.execute('SELECT letter_signatory_name AS name,letter_signatory_title AS title FROM branches '
+                              'WHERE id=%s', (person['branch_id'],)).fetchone()
+        if not signer or not signer['name'] or not signer['title']:
+            raise HTTPException(409, "Set the letter signatory for this employee's branch first (Branches > Letter signatory)")
+        signatory = {'name': signer['name'], 'title': signer['title']}
+
         _, profile = joining_profile(conn, employee_id, user)
         designation = profile.get('designation') or ''
         start = _day(profile.get('joining_date')) or person['created_at'].date()
@@ -274,13 +322,13 @@ def relieve(employee_id: UUID, body: Relieve, actor=Depends(current_employee)):
             token = secrets.token_urlsafe(32)
             try:
                 if kind == 'RELIEVING_LETTER':
-                    content = letters_pdf.relieving_letter(snapshot_person, exit_facts, number, issued, token)
+                    content = letters_pdf.relieving_letter(snapshot_person, exit_facts, number, issued, token, signatory)
                 else:
                     content = letters_pdf.experience_certificate(snapshot_person, exit_facts, start, number, issued,
-                                                                 token)
+                                                                 token, signatory)
             except Exception:
                 raise HTTPException(503, 'Letter generation failed; nothing was changed. Retry.')
-            snapshot = {'person': snapshot_person, 'exit': {k: str(v) for k, v in exit_facts.items()},
+            snapshot = {'person': snapshot_person, 'exit': {k: str(v) for k, v in exit_facts.items()}, 'signatory': signatory,
                         'history': [{k: str(v) for k, v in h.items()} for h in history], 'company': company_name()}
             doc = conn.execute(
                 'INSERT INTO generated_documents(employee_id,branch_id,kind,number,issued_on,content,sha256,'

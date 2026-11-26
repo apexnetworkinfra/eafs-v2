@@ -4,6 +4,10 @@ SET LOCAL lock_timeout='5s';
 -- Existing uploads (joining_documents), payslips (payroll_payslips) and service
 -- reports stay where they are; the document vault reads them in place.
 
+-- Each branch (location) names who signs its letters; set by the Manager in the admin app.
+ALTER TABLE branches ADD COLUMN letter_signatory_name text CHECK(letter_signatory_name IS NULL OR length(trim(letter_signatory_name)) BETWEEN 1 AND 150);
+ALTER TABLE branches ADD COLUMN letter_signatory_title text CHECK(letter_signatory_title IS NULL OR length(trim(letter_signatory_title)) BETWEEN 1 AND 150);
+
 CREATE TABLE document_sequences(
  kind text NOT NULL CHECK(kind ~ '^[A-Z]{2}$'),
  year integer NOT NULL CHECK(year BETWEEN 2000 AND 2999),

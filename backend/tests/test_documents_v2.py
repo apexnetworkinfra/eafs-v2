@@ -31,6 +31,11 @@ class DocumentsV2Tests(unittest.TestCase):
         self.code = 'EAF' + uuid4().hex[:6].upper()
         self.execute('UPDATE employees SET employee_code=%s WHERE id=%s', (self.code, self.emp['id']))
         self.emp_token = self.login(self.code, self.password)
+        self.sign(self.north)
+
+    def sign(self, branch, name='Arun Prakash', title='Branch Manager', token=None):
+        return self.client.put(f'/api/v2/branches/{branch}/letter-signatory', headers=self.headers(token),
+                               json={'name': name, 'title': title})
 
     # ------------------------------------------------------------ helpers
     def body(self, **changes):
@@ -112,6 +117,35 @@ class DocumentsV2Tests(unittest.TestCase):
         text = ''.join(p.extract_text() for p in PdfReader(io.BytesIO(pdf.content)).pages)
         self.assertIn('conduct and performance were found to be good', text)
         self.assertIn('Employee', text)  # fixture name
+
+    def test_letters_use_the_branch_signatory(self):
+        self.sign(self.north, 'Meena Sundaram', 'Head Office Manager')
+        data = self.relieve().json()
+        pdf = self.client.get(data['documents'][0]['download'], headers=self.headers())
+        text = ''.join(p.extract_text() for p in PdfReader(io.BytesIO(pdf.content)).pages)
+        self.assertIn('Meena Sundaram', text)
+        self.assertIn('Head Office Manager', text)
+        self.assertIn('Grazetech', text)
+
+    def test_relieving_refused_without_branch_signatory(self):
+        self.execute('UPDATE branches SET letter_signatory_name=NULL,letter_signatory_title=NULL WHERE id=%s',
+                     (self.north,))
+        r = self.relieve()
+        self.assertEqual(r.status_code, 409, r.text)
+        self.assertIn('signatory', r.text)
+        self.assertEqual(self.execute('SELECT count(*) FROM relievings')[0][0], 0)
+
+    def test_signatory_settings_permissions(self):
+        hr_north = self.hr(self.north)
+        self.assertEqual(self.sign(self.north, token=hr_north).status_code, 403)
+        own = self.client.get(f'/api/v2/branches/{self.north}/letter-signatory', headers=self.headers(hr_north))
+        self.assertEqual(own.status_code, 200)
+        self.assertEqual(own.json()['name'], 'Arun Prakash')
+        self.assertEqual(self.client.get(f'/api/v2/branches/{self.south}/letter-signatory',
+                                         headers=self.headers(hr_north)).status_code, 404)
+        self.assertEqual(self.client.get(f'/api/v2/branches/{self.north}/letter-signatory',
+                                         headers=self.headers(self.emp_token)).status_code, 403)
+        self.assertEqual(self.sign(self.north, name='').status_code, 422)
 
     def test_conduct_is_not_an_input(self):
         self.assertEqual(self.relieve(conduct='GOOD').status_code, 422)
