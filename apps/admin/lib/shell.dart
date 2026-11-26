@@ -5,6 +5,8 @@ import 'pages/branches_page.dart';
 import 'pages/coming_soon_page.dart';
 import 'pages/dashboard_page.dart';
 import 'pages/employees_page.dart';
+import 'pages/hr_accounts_page.dart';
+import 'pages/joining_page.dart';
 
 class AdminModule {
   const AdminModule(this.label, this.icon, {this.managerOnly = false});
@@ -52,6 +54,8 @@ class _AdminShellState extends State<AdminShell> {
       'Dashboard' => DashboardPage(session: s),
       'Employees' => EmployeesPage(session: s),
       'Branches' => BranchesPage(session: s),
+      'HR/Admin accounts' => HrAccountsPage(session: s),
+      'New joining' => JoiningPage(session: s),
       _ => ComingSoonPage(module: module.label, icon: module.icon),
     };
   }
