@@ -1,6 +1,6 @@
-# EA&FS v2 — Employee Attendance, HR & Service Management
+# Grazetech Workforce (EA&FS v2) — Attendance, HR & Service Management
 
-One backend and two Flutter apps that share one core.
+One backend and two Flutter apps that share one core, hosted on the existing Grazetech VPS.
 
 | Folder | What it is | Runs on |
 | --- | --- | --- |
@@ -23,6 +23,18 @@ One backend and two Flutter apps that share one core.
 | `eafs_core` (tokens, theme) | Started |
 | Employee app | Skeleton — Phase 2 |
 | Admin app | Skeleton — Phase 3 |
+
+## Hosting (decided 26 Nov 2026)
+
+Everything runs on the existing Grazetech Hostinger VPS, behind the existing Caddy proxy. No new server.
+
+| Address | Serves |
+| --- | --- |
+| `workforce-api.grazetech.in` | Backend API for the phone and Windows apps |
+| `workforce.grazetech.in` | Admin web app |
+| `workforce.grazetech.in/verify/...` | Public QR verification page for letters |
+
+`workforce.anstaacademy.online` (v1) keeps running until v2 replaces it. DNS records and Caddy blocks for the new addresses are added at Phase 4 go-live.
 
 ## Ground rules
 
