@@ -31,7 +31,7 @@ Everything runs on the existing Grazetech Hostinger VPS (`srv1903295`, 187.52.11
 | Address | Serves | State |
 | --- | --- | --- |
 | `api-attendance.grazetech.in` | Backend API (`PUBLIC_API_HOST`) for the phone and Windows apps | Live (v1 API, health 200) |
-| `attendance.grazetech.in` | Admin web app + public QR verification page | DNS set; Caddy block added when the admin web is built |
+| `attendance.grazetech.in` | Admin web app + public QR verification page | HTTPS live with a "coming soon" page (26 Nov 2026); admin web replaces it in Phase 3 |
 | `workforce.anstaacademy.online` | Old v1 address | Retired: backend now rejects this host (400) |
 
 Production data lives in Docker volumes `grazetech-workforce-pgdata` and `grazetech-workforce-private-media` (Compose project `grazetech-workforce`, `/opt/apps/grazetech-workforce/grazetech-workforce-vps-package`). Never delete these.
@@ -73,3 +73,9 @@ cd apps/admin    && flutter create --platforms=web,windows,android . && flutter 
 ## Production deployment
 
 See `deployment/README.md` and `deployment/RESTORE.md`. Back up before every migration.
+
+### Server notes (26 Nov 2026)
+
+- Caddyfile on the host: `/opt/apps/proxy/Caddyfile` (bind-mounted into `grazetech-ansta-proxy` as `/etc/caddy/Caddyfile`). Back up before editing; always `caddy validate` before `caddy reload`.
+- Old Next.js attendance portal (`/opt/apps/grazetech-attendance-portal`) archived to `/opt/backups/grazetech-attendance-portal-src-20261126.tgz`; its test container `grazetech-eafs-private-test` is stopped. Remove the folder after v2 admin web is live.
+- VPS RAM is 7.8 GB with swap in use; about 12 old Grazetech website test containers use ~2 GB. Clean up after confirming which website container serves `grazetech.in`.
