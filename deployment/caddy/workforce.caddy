@@ -1,0 +1,15 @@
+# Merge/import this site into the EXISTING Caddy config only after approval.
+# Caddy must be connected to the dedicated ingress at CADDY_INGRESS_IP.
+workforce.anstaacademy.online {
+    request_body {
+        max_size 12MB
+    }
+    reverse_proxy grazetech-workforce-api:8000 {
+        header_up Host workforce.anstaacademy.online
+        header_up X-Forwarded-Host workforce.anstaacademy.online
+        header_up X-Forwarded-For {http.request.remote.host}
+        header_up X-Forwarded-Proto {scheme}
+        header_up -Forwarded
+        header_up -X-Real-IP
+    }
+}

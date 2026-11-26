@@ -1,2 +1,63 @@
-# eafs-v2
-EA&amp;FS v2 — attendance, HR and service management app
+# EA&FS v2 — Employee Attendance, HR & Service Management
+
+One backend and two Flutter apps that share one core.
+
+| Folder | What it is | Runs on |
+| --- | --- | --- |
+| `backend/` | FastAPI + PostgreSQL 17 API (carried over from EA-FS v1, migrations 001–017) | Hostinger VPS, Docker |
+| `deployment/` | Production Compose, Caddy, PostgreSQL roles, encrypted backup and restore | Hostinger VPS |
+| `apps/employee/` | Employee app: punch with selfie + GPS, attendance, service reports, payslips | Android, iPhone |
+| `apps/admin/` | Manager and HR/Admin app: all modules, role-based menus | Web, Windows, Android |
+| `packages/eafs_core/` | Shared design tokens, theme, API client and models | Used by both apps |
+| `docs/` | v2 spec, legacy v1 docs | — |
+
+- Spec: [EA&FS v2 — Architecture & Build Spec](https://claude.ai/artifact/1CA2xFdvWJnJdv8yz8Kvnw) (summary in `docs/SPEC-v2.md`)
+- Screen designs: [EA&FS Attendance App — Screen Designs](https://claude.ai/artifact/9HNLUXvK4HQexQUEiwwCbR)
+
+## Status
+
+| Part | State |
+| --- | --- |
+| Backend v1 (attendance, joining, shifts, corrections, service reports, salary, notifications) | Copied from EA-FS, running in production at `workforce.anstaacademy.online` |
+| Backend v2 (documents, journey, relieving, automatic PDFs, `/api/v2`) | Not started — Phase 1 |
+| `eafs_core` (tokens, theme) | Started |
+| Employee app | Skeleton — Phase 2 |
+| Admin app | Skeleton — Phase 3 |
+
+## Ground rules
+
+- Never reset or drop the production database. New database work = new migrations from `018`.
+- Keep `/api/v1` working for the current Android build until v2 apps replace it.
+- No secrets in git: `.env.production`, `deployment/secrets/*`, signing keys and Firebase files stay out (see `.gitignore`).
+- Every new endpoint checks role and branch on the server and has tests.
+
+## Backend — local run
+
+```bash
+cp .env.example .env            # set a local PostgreSQL password
+docker compose up --build -d db api
+curl http://127.0.0.1:8000/health/ready
+docker compose exec api python -m app.bootstrap --email you@example.com --name "Your Name"
+```
+
+Tests (from `backend/`, with a disposable PostgreSQL):
+
+```bash
+pip install -r requirements.txt -r requirements-dev.txt
+EAFS_TEST_DATABASE_URL=postgresql://user:pass@localhost:5432/eafs_test python -m unittest discover -s tests -v
+```
+
+## Apps — local run
+
+Needs Flutter 3.24+.
+
+```bash
+cd apps/employee && flutter create --platforms=android,ios . && flutter pub get && flutter run
+cd apps/admin    && flutter create --platforms=web,windows,android . && flutter pub get && flutter run -d chrome
+```
+
+`flutter create .` only adds the platform folders; it keeps the `lib/` and `pubspec.yaml` already here.
+
+## Production deployment
+
+See `deployment/README.md` and `deployment/RESTORE.md`. Back up before every migration.

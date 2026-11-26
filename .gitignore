@@ -1,0 +1,60 @@
+# Secrets and local configuration
+.env
+.env.*
+!.env.example
+**/*credentials*.json
+**/*secrets*.json
+**/google-services.json
+**/GoogleService-Info.plist
+*.jks
+*.keystore
+*.p12
+*.pfx
+*.pem
+*.key
+key.properties
+/deployment/secrets/*
+!/deployment/secrets/README.md
+/deployment/backup-output/
+
+# Python
+.venv/
+__pycache__/
+.pytest_cache/
+*.pyc
+
+# Flutter / Dart
+.dart_tool/
+.packages
+.flutter-plugins
+.flutter-plugins-dependencies
+**/build/
+**/ios/Pods/
+**/ios/.symlinks/
+**/android/.gradle/
+**/android/local.properties
+**/windows/flutter/ephemeral/
+pubspec_overrides.yaml
+
+# Build outputs and data that never belong in git
+*.apk
+*.aab
+*.ipa
+*.msix
+*.exe
+*.db
+*.sqlite*
+*.dump
+*.backup
+*.log
+private-media/
+uploads/
+backups/
+work/
+samples/
+
+# Editors
+.idea/
+.vscode/
+*.iml
+.DS_Store

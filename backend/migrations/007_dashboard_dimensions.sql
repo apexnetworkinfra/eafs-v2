@@ -1,0 +1,10 @@
+BEGIN;
+SET LOCAL lock_timeout='5s';
+ALTER TABLE employees ADD COLUMN home_branch text CHECK(home_branch IS NULL OR length(trim(home_branch)) BETWEEN 1 AND 200);
+ALTER TABLE service_calls ADD COLUMN due_date date CHECK(due_date IS NULL OR due_date>=assignment_date);
+CREATE INDEX dashboard_employee_branch ON employees(lower(home_branch),created_at) WHERE active AND role='EMPLOYEE';
+CREATE INDEX dashboard_attendance_time ON attendance(punched_in_at,employee_id);
+CREATE INDEX dashboard_calls_date ON service_calls(assignment_date,hospital_site);
+CREATE INDEX dashboard_review_time ON report_reviews(reviewed_at) WHERE decision='APPROVED';
+INSERT INTO schema_migrations(version) VALUES(7);
+COMMIT;

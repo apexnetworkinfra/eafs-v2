@@ -1,0 +1,292 @@
+name: grazetech-workforce
+services:
+  db:
+    image: postgres:17
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:?Set fresh database name}
+      POSTGRES_USER: ${POSTGRES_USER:?Set isolated bootstrap database admin}
+      POSTGRES_PASSWORD_FILE: /run/secrets/postgres_admin_password
+      POSTGRES_INITDB_ARGS: --auth-host=scram-sha-256
+    command:
+    - postgres
+    - -c
+    - max_connections=60
+    - -c
+    - shared_buffers=256MB
+    secrets:
+    - postgres_admin_password
+    - migrator_password
+    - runtime_password
+    volumes:
+    - postgres_data:/var/lib/postgresql/data
+    - type: bind
+      source: ./deployment/postgres/010_roles.sh
+      target: /docker-entrypoint-initdb.d/010_roles.sh
+      read_only: true
+      bind:
+        create_host_path: false
+    - type: bind
+      source: ./deployment/postgres/entrypoint.sh
+      target: /opt/workforce/entrypoint.sh
+      read_only: true
+      bind:
+        create_host_path: false
+    networks:
+    - private
+    healthcheck:
+      test:
+      - CMD-SHELL
+      - pg_isready -U "$$POSTGRES_USER" -d "$$POSTGRES_DB"
+      interval: 5s
+      timeout: 3s
+      retries: 20
+      start_period: 30s
+    mem_limit: 1024m
+    cpus: 0.5
+    pids_limit: 256
+    shm_size: 128m
+    security_opt:
+    - no-new-privileges:true
+    logging: &id001
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: '3'
+    entrypoint:
+    - /bin/sh
+    - /opt/workforce/entrypoint.sh
+  api:
+    image: grazetech-workforce-backend:${APP_IMAGE_TAG:?Set reviewed image tag}
+    init: true
+    restart: unless-stopped
+    read_only: true
+    tmpfs:
+    - /tmp:rw,noexec,nosuid,size=128m
+    cap_drop:
+    - ALL
+    security_opt:
+    - no-new-privileges:true
+    mem_limit: 1536m
+    cpus: 0.75
+    pids_limit: 128
+    logging: *id001
+    depends_on:
+      db:
+        condition: service_healthy
+    build:
+      context: ./backend
+      dockerfile: Dockerfile.production
+    environment:
+      DATABASE_URL: ${DATABASE_URL:?Set restricted runtime DSN}
+      JOINING_DATA_KEY: ${JOINING_DATA_KEY:?Set fresh production encryption key}
+      EMPLOYEE_ID_PREFIX: ${EMPLOYEE_ID_PREFIX:?Set confirmed employee ID prefix}
+      ATTENDANCE_MEDIA_ROOT: /srv/private-media
+      ATTENDANCE_TIMEZONE: ${ATTENDANCE_TIMEZONE:?Set attendance timezone}
+      ORGANIZATION_TIMEZONE: ${ORGANIZATION_TIMEZONE:?Set organization timezone}
+      DASHBOARD_TIMEZONE: ${DASHBOARD_TIMEZONE:?Set dashboard timezone}
+      COMPANY_NAME: ${COMPANY_NAME:?Set company name}
+      COMPANY_ADDRESS: ${COMPANY_ADDRESS:?Set company address}
+      COMPANY_LOGO_PATH: ${COMPANY_LOGO_PATH:-/srv/app/assets/grazetech-workforce-wordmark.png}
+      REPORT_COMPANY_NAME: ${REPORT_COMPANY_NAME:?Set report branding}
+      REPORT_LOGO_PATH: ${REPORT_LOGO_PATH:-/srv/app/assets/grazetech-workforce-wordmark.png}
+      DASHBOARD_DATASET: ''
+      BRANCH_TRANSFERS_ENABLED: '0'
+      TRUSTED_PROXY_IPS: ${CADDY_INGRESS_IP:?Set exact Caddy ingress IP}
+      REQUIRE_TRUSTED_PROXY: '1'
+      PUBLIC_API_HOST: ${PUBLIC_API_HOST:?Set public API host}
+    volumes:
+    - private_media:/srv/private-media
+    networks:
+      private: {}
+      ingress:
+        ipv4_address: ${API_INGRESS_IP:?Set API ingress IP}
+        aliases:
+        - grazetech-workforce-api
+    healthcheck:
+      test:
+      - CMD
+      - python
+      - -m
+      - ops.health
+      - api
+      interval: 30s
+      timeout: 8s
+      retries: 3
+      start_period: 45s
+  delivery:
+    image: grazetech-workforce-backend:${APP_IMAGE_TAG:?Set reviewed image tag}
+    init: true
+    restart: unless-stopped
+    read_only: true
+    tmpfs:
+    - /tmp:rw,noexec,nosuid,size=128m
+    cap_drop:
+    - ALL
+    security_opt:
+    - no-new-privileges:true
+    mem_limit: 512m
+    cpus: 0.25
+    pids_limit: 128
+    logging: *id001
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: ${DATABASE_URL:?Set restricted runtime DSN}
+      JOINING_DATA_KEY: ${JOINING_DATA_KEY:?Set fresh production encryption key}
+      EMPLOYEE_ID_PREFIX: ${EMPLOYEE_ID_PREFIX:?Set confirmed employee ID prefix}
+      ATTENDANCE_MEDIA_ROOT: /srv/private-media
+      ATTENDANCE_TIMEZONE: ${ATTENDANCE_TIMEZONE:?Set attendance timezone}
+      ORGANIZATION_TIMEZONE: ${ORGANIZATION_TIMEZONE:?Set organization timezone}
+      DASHBOARD_TIMEZONE: ${DASHBOARD_TIMEZONE:?Set dashboard timezone}
+      COMPANY_NAME: ${COMPANY_NAME:?Set company name}
+      COMPANY_ADDRESS: ${COMPANY_ADDRESS:?Set company address}
+      COMPANY_LOGO_PATH: ${COMPANY_LOGO_PATH:-/srv/app/assets/grazetech-workforce-wordmark.png}
+      REPORT_COMPANY_NAME: ${REPORT_COMPANY_NAME:?Set report branding}
+      REPORT_LOGO_PATH: ${REPORT_LOGO_PATH:-/srv/app/assets/grazetech-workforce-wordmark.png}
+      DASHBOARD_DATASET: ''
+      BRANCH_TRANSFERS_ENABLED: '0'
+      EMAIL_ADAPTER: test
+      EMAIL_MESSAGE_DOMAIN: ${EMAIL_MESSAGE_DOMAIN:?Set approved message ID domain}
+    command:
+    - python
+    - -m
+    - ops.delivery
+    volumes:
+    - private_media:/srv/private-media
+    networks:
+    - private
+    - delivery_egress
+    healthcheck:
+      test:
+      - CMD
+      - python
+      - -m
+      - ops.health
+      - delivery
+      interval: 30s
+      timeout: 8s
+      retries: 3
+      start_period: 90s
+  reminders:
+    image: grazetech-workforce-backend:${APP_IMAGE_TAG:?Set reviewed image tag}
+    init: true
+    restart: unless-stopped
+    read_only: true
+    tmpfs:
+    - /tmp:rw,noexec,nosuid,size=128m
+    cap_drop:
+    - ALL
+    security_opt:
+    - no-new-privileges:true
+    mem_limit: 192m
+    cpus: 0.1
+    pids_limit: 128
+    logging: *id001
+    depends_on:
+      db:
+        condition: service_healthy
+    environment: &id008
+      DATABASE_URL: ${DATABASE_URL:?Set restricted runtime DSN}
+      JOINING_DATA_KEY: ${JOINING_DATA_KEY:?Set fresh production encryption key}
+      EMPLOYEE_ID_PREFIX: ${EMPLOYEE_ID_PREFIX:?Set confirmed employee ID prefix}
+      ATTENDANCE_MEDIA_ROOT: /srv/private-media
+      ATTENDANCE_TIMEZONE: ${ATTENDANCE_TIMEZONE:?Set attendance timezone}
+      ORGANIZATION_TIMEZONE: ${ORGANIZATION_TIMEZONE:?Set organization timezone}
+      DASHBOARD_TIMEZONE: ${DASHBOARD_TIMEZONE:?Set dashboard timezone}
+      COMPANY_NAME: ${COMPANY_NAME:?Set company name}
+      COMPANY_ADDRESS: ${COMPANY_ADDRESS:?Set company address}
+      COMPANY_LOGO_PATH: ${COMPANY_LOGO_PATH:-/srv/app/assets/grazetech-workforce-wordmark.png}
+      REPORT_COMPANY_NAME: ${REPORT_COMPANY_NAME:?Set report branding}
+      REPORT_LOGO_PATH: ${REPORT_LOGO_PATH:-/srv/app/assets/grazetech-workforce-wordmark.png}
+      DASHBOARD_DATASET: ''
+      BRANCH_TRANSFERS_ENABLED: '0'
+    command:
+    - python
+    - -m
+    - ops.reminders
+    networks:
+    - private
+    healthcheck:
+      test:
+      - CMD
+      - python
+      - -m
+      - ops.health
+      - reminders
+      interval: 30s
+      timeout: 8s
+      retries: 3
+      start_period: 90s
+  migrate:
+    image: grazetech-workforce-backend:${APP_IMAGE_TAG:?Set reviewed image tag}
+    init: true
+    restart: 'no'
+    read_only: true
+    tmpfs: &id002
+    - /tmp:rw,noexec,nosuid,size=128m
+    cap_drop: &id003
+    - ALL
+    security_opt: &id004
+    - no-new-privileges:true
+    mem_limit: 512m
+    cpus: 0.5
+    pids_limit: 128
+    logging: *id001
+    depends_on: &id005
+      db:
+        condition: service_healthy
+    profiles: &id006
+    - tools
+    networks: &id007
+    - private
+    environment:
+      DATABASE_URL: ${MIGRATION_DATABASE_URL:?Set migration-only DSN}
+    command:
+    - python
+    - -m
+    - ops.migrate
+  manager:
+    image: grazetech-workforce-backend:${APP_IMAGE_TAG:?Set reviewed image tag}
+    init: true
+    restart: 'no'
+    read_only: true
+    tmpfs: *id002
+    cap_drop: *id003
+    security_opt: *id004
+    mem_limit: 512m
+    cpus: 0.5
+    pids_limit: 128
+    logging: *id001
+    depends_on: *id005
+    profiles: *id006
+    networks: *id007
+    environment: *id008
+    command:
+    - python
+    - -m
+    - app.bootstrap
+    - --help
+    volumes:
+    - private_media:/srv/private-media
+networks:
+  private:
+    internal: true
+  ingress:
+    external: true
+    name: grazetech-workforce-ingress
+  delivery_egress:
+    driver: bridge
+volumes:
+  postgres_data:
+    name: grazetech-workforce-pgdata
+  private_media:
+    name: grazetech-workforce-private-media
+secrets:
+  postgres_admin_password:
+    file: ${SECRETS_DIR:?Set absolute secret directory}/postgres_admin_password
+  migrator_password:
+    file: ${SECRETS_DIR:?Set absolute secret directory}/migrator_password
+  runtime_password:
+    file: ${SECRETS_DIR:?Set absolute secret directory}/runtime_password

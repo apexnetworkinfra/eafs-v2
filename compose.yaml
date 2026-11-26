@@ -1,0 +1,52 @@
+services:
+  db:
+    image: postgres:17
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:?Set POSTGRES_DB}
+      POSTGRES_USER: ${POSTGRES_USER:?Set POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 5s
+      timeout: 3s
+      retries: 15
+  api:
+    build: ./backend
+    environment: &backend_environment
+      ATTENDANCE_MEDIA_ROOT: /srv/private-media
+      DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB}
+      REPORT_COMPANY_NAME: ${REPORT_COMPANY_NAME:-}
+      REPORT_LOGO_PATH: ${REPORT_LOGO_PATH:-}
+      DASHBOARD_TIMEZONE: ${DASHBOARD_TIMEZONE:-Asia/Kolkata}
+      ATTENDANCE_LATE_AFTER: ${ATTENDANCE_LATE_AFTER:-09:00}
+    command: ["sh", "-c", "python -m app.migrate && uvicorn app.main:app --host 0.0.0.0 --port 8000 --no-proxy-headers"]
+    volumes:
+      - attendance_media:/srv/private-media
+    ports: ["127.0.0.1:8000:8000"]
+    depends_on:
+      db:
+        condition: service_healthy
+  worker:
+    build: ./backend
+    environment:
+      <<: *backend_environment
+      EMAIL_ADAPTER: ${EMAIL_ADAPTER:-test}
+      EMAIL_MESSAGE_DOMAIN: ${EMAIL_MESSAGE_DOMAIN:-example.invalid}
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_SECURITY: ${SMTP_SECURITY:-starttls}
+      SMTP_FROM: ${SMTP_FROM:-}
+      SMTP_USERNAME: ${SMTP_USERNAME:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+    command: ["sh", "-c", "python -m app.migrate && python -m app.delivery"]
+    volumes:
+      - attendance_media:/srv/private-media
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: unless-stopped
+volumes:
+  postgres_data:
+  attendance_media:

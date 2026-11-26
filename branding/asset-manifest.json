@@ -1,0 +1,22 @@
+{
+  "source_file": "C:\\Users\\Yuvi\\Downloads\\grazetech-workforce-logo.png",
+  "sha256": "fa9bac32c24a1675b3c24bf03b3484a8863b3f3368105d837d84c96819ff5974",
+  "dimensions": [
+    1254,
+    1254
+  ],
+  "symbol_crop_fraction": [
+    0.145,
+    0.09,
+    0.915,
+    0.644
+  ],
+  "wordmark_crop_fraction": [
+    0.08,
+    0.65,
+    0.925,
+    0.875
+  ],
+  "generation": "Deterministic crop and aspect-preserving resampling of approved artwork; no AI redraw.",
+  "application_id": "com.eafs.mobile"
+}
