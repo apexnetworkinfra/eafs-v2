@@ -148,7 +148,7 @@ class Module1Tests(unittest.TestCase):
         self.call(self.person);self.call(self.other)
         self.assertEqual(self.get('/admin/dashboard/attendance',self.hr_token).json()['kpis']['total_employees'],1)
         self.assertEqual(self.get('/admin/dashboard/attendance',self.hr_token,branch='Synthetic South').json()['kpis']['total_employees'],0)
-        self.assertEqual(self.get('/admin/dashboard/tasks',self.hr_token).json()['kpis']['total'],1)
+        self.assertEqual(self.get('/admin/dashboard/tasks',self.hr_token,start='2026-10-23').json()['kpis']['total'],1)  # call() uses a fixed date; widen the default 7-day window
         branches=self.get('/admin/dashboard/filters',self.hr_token).json()['branches'];self.assertNotIn('Synthetic South',branches)
         self.assertEqual(self.get('/admin/dashboard/tasks').json()['kpis']['total'],2)
     def test_legacy_unmapped_accounts_stay_private_until_manager_review(self):
@@ -176,7 +176,7 @@ class Module1Tests(unittest.TestCase):
                 else:migrate();migrate()
             with psycopg.connect(url) as c:
                 self.assertEqual(c.execute('SELECT count(*) FROM employees').fetchone()[0],5 if multiple else 4)
-                self.assertEqual(c.execute('SELECT max(version) FROM schema_migrations').fetchone()[0],9 if multiple else 17)
+                self.assertEqual(c.execute('SELECT max(version) FROM schema_migrations').fetchone()[0],9 if multiple else 18)
                 if multiple:self.assertEqual(c.execute("SELECT count(*) FROM employees WHERE role='ADMIN'").fetchone()[0],2)
                 else:
                     self.assertEqual(c.execute('SELECT count(*) FROM branches').fetchone()[0],0)

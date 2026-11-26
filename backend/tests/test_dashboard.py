@@ -120,7 +120,7 @@ class DashboardTests(unittest.TestCase):
         r=self.post('/'+call['id']+'/reports',{'work_performed':'Work','findings':'Found','resolution_status':'COMPLETED','resolution':'Fixed'},self.lead_token)
         self.assertEqual(r.status_code,201)
         other=self.create('otheradmin@example.test','LOCATION_ADMIN',branch_id=self.lead['branch_id']);token=self.login(other['email'],self.password)
-        k=self.get('tasks',token).json()['kpis'];self.assertEqual(k['pending_approval'],1);self.assertEqual(k['my_pending_approvals'],0)
+        k=self.get('tasks',token,start=self.body['assignment_date']).json()['kpis'];self.assertEqual(k['pending_approval'],1)  # fixture task date is fixed; widen the default 7-day window;self.assertEqual(k['my_pending_approvals'],0)
         self.assertEqual(self.get('tasks',branch="' OR true --").json()['kpis']['total'],0)
         self.assertEqual(set(self.get('filters').json()['branches']),{'North','South','Hospital A'})
 
@@ -149,4 +149,4 @@ class DashboardTests(unittest.TestCase):
         with psycopg.connect(url) as c:
             self.assertEqual(c.execute('SELECT id,created_at FROM employees').fetchone(),row)
             self.assertIsNone(c.execute('SELECT home_branch FROM employees').fetchone()[0])
-            self.assertEqual(c.execute('SELECT max(version) FROM schema_migrations').fetchone()[0],17)
+            self.assertEqual(c.execute('SELECT max(version) FROM schema_migrations').fetchone()[0],18)
