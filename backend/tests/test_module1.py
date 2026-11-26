@@ -150,7 +150,7 @@ class Module1Tests(unittest.TestCase):
         self.assertEqual(self.get('/admin/dashboard/attendance',self.hr_token,branch='Synthetic South').json()['kpis']['total_employees'],0)
         self.assertEqual(self.get('/admin/dashboard/tasks',self.hr_token,start='2026-10-23').json()['kpis']['total'],1)  # call() uses a fixed date; widen the default 7-day window
         branches=self.get('/admin/dashboard/filters',self.hr_token).json()['branches'];self.assertNotIn('Synthetic South',branches)
-        self.assertEqual(self.get('/admin/dashboard/tasks').json()['kpis']['total'],2)
+        self.assertEqual(self.get('/admin/dashboard/tasks',start='2026-10-23').json()['kpis']['total'],2)
     def test_legacy_unmapped_accounts_stay_private_until_manager_review(self):
         self.execute('UPDATE employees SET branch_id=NULL,home_branch=%s WHERE id=%s',(' Legacy ambiguous ',self.other['id']))
         self.assertEqual(self.get('/auth/me',self.other_token).status_code,200)
