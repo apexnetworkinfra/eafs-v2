@@ -2,9 +2,9 @@ name: backend
 
 on:
   push:
-    paths: ["backend/**", ".github/workflows/backend.yml"]
+    paths: ["backend/**", "deployment/**", "compose.production.yaml", ".github/workflows/backend.yml"]
   pull_request:
-    paths: ["backend/**", ".github/workflows/backend.yml"]
+    paths: ["backend/**", "deployment/**", "compose.production.yaml", ".github/workflows/backend.yml"]
 
 jobs:
   test:
@@ -37,3 +37,31 @@ jobs:
         env:
           EAFS_TEST_DATABASE_URL: postgresql://eafs_test:eafs_test_only@localhost:5432/eafs_test
         run: python -m unittest discover -s tests -v
+
+  package:
+    # Deployment bundle for the VPS, published only after the tests pass on main.
+    needs: test
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the backend deployment bundle (no secrets, no tests)
+        run: |
+          SHORT=$(git rev-parse --short HEAD)
+          echo "$SHORT" > BUILD_COMMIT
+          tar --exclude='__pycache__' --exclude='*.pyc' --exclude='backend/tests' \
+              --exclude='deployment/secrets/*' --exclude='deployment/validation' \
+              -czf grazetech-workforce-backend.tar.gz \
+              BUILD_COMMIT backend deployment compose.production.yaml
+          sha256sum grazetech-workforce-backend.tar.gz > grazetech-workforce-backend.tar.gz.sha256
+          tar -tzf grazetech-workforce-backend.tar.gz | grep -E 'secrets/|\.env' || true
+          cat grazetech-workforce-backend.tar.gz.sha256
+      - name: Publish to the backend-latest pre-release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create backend-latest --prerelease --title "Latest backend bundle" --target "${{ github.sha }}" \
+            --notes "Backend deployment bundle for the VPS (tests passed). Contains backend/, deployment/ and compose.production.yaml; never secrets." 2>/dev/null || true
+          gh release upload backend-latest grazetech-workforce-backend.tar.gz grazetech-workforce-backend.tar.gz.sha256 --clobber

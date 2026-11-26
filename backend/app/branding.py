@@ -14,6 +14,6 @@ HEAD_OFFICE = ('#69, M.A.C. Complex, Sanniyasi Grammam, Opp. GH & Post Office, '
 HEAD_OFFICE_CONTACT = '+91 9150759744 · contact@grazetech.in · grazetech.in'
 BRANCH_OFFICE = '#861, 3rd Cross, 3rd Main, K N Extension, Mathikere, Yeshwanthpur, Bengaluru - 560022, India'
 def letter_company():return os.environ.get('LETTER_COMPANY_NAME','').strip() or LETTER_COMPANY
-def letter_address():return os.environ.get('COMPANY_ADDRESS','').strip() or HEAD_OFFICE
+def letter_address():return os.environ.get('LETTER_ADDRESS','').strip() or HEAD_OFFICE
 def letter_contact():return os.environ.get('LETTER_CONTACT_LINE','').strip() or HEAD_OFFICE_CONTACT
 def letter_logo():return os.environ.get('LETTER_LOGO_PATH','').strip() or str(Path(__file__).resolve().parent/'assets/grazetech-logo.png')
