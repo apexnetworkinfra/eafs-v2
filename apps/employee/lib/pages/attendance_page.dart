@@ -21,14 +21,14 @@ class AttendancePage extends StatelessWidget {
         return RefreshIndicator(
           onRefresh: reload,
           child: ListView(padding: const EdgeInsets.all(20), children: [
-            const Text('Attendance', style: TextStyle(fontSize: 22, fontWeight: FontWeight.w700)),
+            const Text('Attendance', style: TextStyle(fontSize: 24, fontWeight: FontWeight.w700, letterSpacing: -0.3)),
             const SizedBox(height: 14),
             Row(children: [
-              _Summary('${rows.length}', 'Days', EafsColors.successInk),
+              _Summary('${rows.length}', 'Days', GwTone.success.fg(context)),
               const SizedBox(width: 8),
-              _Summary('$late', 'Late', EafsColors.warningInk),
+              _Summary('$late', 'Late', GwTone.warning.fg(context)),
               const SizedBox(width: 8),
-              _Summary(fmtDuration(Duration(seconds: seconds.round())), 'Worked', EafsColors.ink),
+              _Summary(fmtDuration(Duration(seconds: seconds.round())), 'Worked', context.gw.text),
             ]),
             const SizedBox(height: 16),
             if (rows.isEmpty)
@@ -47,7 +47,7 @@ class AttendancePage extends StatelessWidget {
                           const SizedBox(height: 2),
                           Text('${fmtTime(r['punched_in_at'])} – ${fmtTime(r['punched_out_at'])}'
                               '${r['shift_label'] != null ? ' · ${r['shift_label']}' : ''}',
-                              style: const TextStyle(color: EafsColors.muted, fontSize: 13)),
+                              style: TextStyle(color: context.gw.muted, fontSize: 13)),
                         ]),
                       ),
                       if (r['state'] == 'OPEN')
@@ -78,7 +78,7 @@ class _Summary extends StatelessWidget {
           padding: const EdgeInsets.all(12),
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Text(value, style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700, color: colour)),
-            Text(label, style: const TextStyle(color: EafsColors.muted, fontSize: 12)),
+            Text(label, style: TextStyle(color: context.gw.muted, fontSize: 12)),
           ]),
         ),
       );

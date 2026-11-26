@@ -5,7 +5,8 @@ import 'package:flutter/material.dart';
 
 import '../services/punch_service.dart';
 
-/// Today's shift, the one big Punch button (In → Out → Day completed) and quick links.
+/// Employee home (approved design "round Punch In"): shift + live clock, the big round
+/// punch button (In → Out → Day completed), today's status and this week at a glance.
 class HomePage extends StatefulWidget {
   const HomePage({super.key, required this.session, required this.openReports, required this.openAttendance});
   final EafsSession session;
@@ -19,23 +20,24 @@ class HomePage extends StatefulWidget {
 class _HomePageState extends State<HomePage> {
   late final PunchService _punch = PunchService(widget.session.api);
   Map<String, dynamic>? _today;
+  List<Map<String, dynamic>> _history = const [];
   Object? _error;
   bool _busy = false;
   String _step = '';
-  Timer? _ticker;
+  Timer? _clock;
 
   @override
   void initState() {
     super.initState();
     _load();
-    _ticker = Timer.periodic(const Duration(seconds: 30), (_) {
-      if (mounted && _state == 'OPEN') setState(() {});
+    _clock = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (mounted) setState(() {});
     });
   }
 
   @override
   void dispose() {
-    _ticker?.cancel();
+    _clock?.cancel();
     super.dispose();
   }
 
@@ -47,11 +49,22 @@ class _HomePageState extends State<HomePage> {
 
   Future<void> _load() async {
     try {
-      final data = await widget.session.api.get('/api/v1/attendance/me/current');
-      if (mounted) setState(() {
-        _today = Map<String, dynamic>.from(data as Map);
-        _error = null;
-      });
+      final api = widget.session.api;
+      final data = await api.get('/api/v1/attendance/me/current');
+      List<Map<String, dynamic>> history = const [];
+      try {
+        final rows = await api.get('/api/v1/attendance/me/history', query: {'limit': '14'}) as List;
+        history = rows.map((e) => Map<String, dynamic>.from(e as Map)).toList();
+      } catch (_) {
+        // The week strip is optional.
+      }
+      if (mounted) {
+        setState(() {
+          _today = Map<String, dynamic>.from(data as Map);
+          _history = history;
+          _error = null;
+        });
+      }
     } on EafsApiException catch (e) {
       if (e.statusCode == 401) return widget.session.expired();
       if (mounted) setState(() => _error = e);
@@ -66,19 +79,21 @@ class _HomePageState extends State<HomePage> {
     try {
       final selfie = await _punch.takeSelfie();
       if (selfie == null) return;
-      setState(() => _step = 'Getting your location…');
+      setState(() => _step = 'Checking location…');
       final location = await _punch.currentLocation();
       setState(() => _step = 'Punching in…');
       await _punch.punchIn(selfie, location);
-      if (mounted) showMessage(context, 'Punched in. Have a good day!');
+      if (mounted) showMessage(context, 'Punched in at ${fmtTime(DateTime.now())}. Have a good day!');
       await _load();
     } catch (e) {
       if (mounted) showMessage(context, e, error: true);
     } finally {
-      if (mounted) setState(() {
-        _busy = false;
-        _step = '';
-      });
+      if (mounted) {
+        setState(() {
+          _busy = false;
+          _step = '';
+        });
+      }
     }
   }
 
@@ -102,125 +117,132 @@ class _HomePageState extends State<HomePage> {
     if (ok != true) return;
     setState(() {
       _busy = true;
-      _step = 'Getting your location…';
+      _step = 'Checking location…';
     });
     try {
       final location = await _punch.currentLocation();
       setState(() => _step = 'Punching out…');
       await _punch.punchOut('${open['id']}', location);
-      if (mounted) showMessage(context, 'Punched out. See you tomorrow!');
+      if (mounted) showMessage(context, 'Punched out at ${fmtTime(DateTime.now())}. See you tomorrow!');
       await _load();
     } catch (e) {
       if (mounted) showMessage(context, e, error: true);
     } finally {
-      if (mounted) setState(() {
-        _busy = false;
-        _step = '';
-      });
+      if (mounted) {
+        setState(() {
+          _busy = false;
+          _step = '';
+        });
+      }
     }
   }
 
   @override
   Widget build(BuildContext context) {
+    final c = context.gw;
     final user = widget.session.user!;
+    final now = DateTime.now();
     final record = _record;
     final shift = _today?['shift'] == null ? null : Map<String, dynamic>.from(_today!['shift'] as Map);
     final inAt = parseDate(record?['punched_in_at']);
     final outAt = parseDate(record?['punched_out_at']);
-    final worked = inAt == null ? Duration.zero : (outAt ?? DateTime.now()).difference(inAt);
+    final worked = inAt == null ? Duration.zero : (outAt ?? now).difference(inAt);
     final dayOff = _today?['day_off'] == true;
+    final label = TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, letterSpacing: .7, color: c.muted);
+    final number = const TextStyle(fontSize: 19, fontWeight: FontWeight.w600, fontFeatures: [FontFeature.tabularFigures()]);
 
     return RefreshIndicator(
       onRefresh: _load,
-      child: ListView(padding: const EdgeInsets.fromLTRB(20, 20, 20, 24), children: [
+      child: ListView(padding: const EdgeInsets.fromLTRB(20, 16, 20, 20), children: [
         Row(children: [
-          CircleAvatar(
-            radius: 22,
-            backgroundColor: EafsColors.primaryTint,
-            child: Text(user.initials, style: const TextStyle(color: EafsColors.primary, fontWeight: FontWeight.w700)),
-          ),
-          const SizedBox(width: 12),
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(greeting(DateTime.now()), style: const TextStyle(color: EafsColors.muted, fontSize: 13)),
-              Text(user.name, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w600)),
+              Text([if (user.employeeCode != null) user.employeeCode!, if (user.branchName.isNotEmpty) user.branchName].join(' · '),
+                  style: TextStyle(fontSize: 12, color: c.muted, fontWeight: FontWeight.w500)),
+              const SizedBox(height: 4),
+              Text('${greeting(now)}, ${user.name.split(' ').first}',
+                  style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w700, letterSpacing: -0.3)),
             ]),
           ),
-          IconButton(tooltip: 'Refresh', onPressed: _load, icon: const Icon(Icons.refresh)),
+          const GwLogo(size: 44),
         ]),
         const SizedBox(height: 20),
         if (_error != null)
-          EafsCard(child: Text('$_error', style: const TextStyle(color: EafsColors.dangerInk)))
+          EafsCard(
+            child: Row(children: [
+              Icon(Icons.cloud_off_outlined, color: GwTone.danger.fg(context)),
+              const SizedBox(width: 12),
+              Expanded(child: Text('Could not load today. Pull down to try again.', style: TextStyle(color: c.text))),
+            ]),
+          )
         else
           EafsCard(
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Row(children: [
-                Expanded(
-                    child: Text(fmtDay(DateTime.now()),
-                        style: const TextStyle(color: EafsColors.muted, fontWeight: FontWeight.w500))),
-                if (user.branchName.isNotEmpty)
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                    decoration:
-                        BoxDecoration(color: EafsColors.primarySoft, borderRadius: BorderRadius.circular(999)),
-                    child: Text(user.branchName,
-                        style: const TextStyle(color: EafsColors.primary, fontSize: 12, fontWeight: FontWeight.w600)),
+            child: Row(children: [
+              Expanded(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text("TODAY'S SHIFT", style: label),
+                  const SizedBox(height: 4),
+                  Text(
+                    dayOff
+                        ? 'Day off'
+                        : shift == null
+                            ? 'No shift'
+                            : '${fmtTime(shift['starts_at'])} – ${fmtTime(shift['ends_at'])}',
+                    style: number,
                   ),
-              ]),
-              const SizedBox(height: 14),
-              const Text("TODAY'S SHIFT",
-                  style: TextStyle(color: EafsColors.muted, fontSize: 12, fontWeight: FontWeight.w600, letterSpacing: 0.6)),
-              Text(
-                dayOff
-                    ? 'Day off'
-                    : shift == null
-                        ? 'No shift assigned'
-                        : '${fmtTime(shift['starts_at'])} – ${fmtTime(shift['ends_at'])}',
-                style: const TextStyle(fontSize: 26, fontWeight: FontWeight.w700, letterSpacing: -0.4),
+                ]),
               ),
-              if (shift?['label'] != null)
-                Text('${shift!['label']}', style: const TextStyle(color: EafsColors.muted)),
-              const Divider(height: 28),
-              Row(children: [
-                _Stat('Punch in', fmtTime(inAt)),
-                _Stat('Punch out', fmtTime(outAt)),
-                _Stat('Worked', fmtDuration(worked)),
+              Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
+                Text('NOW', style: label),
+                const SizedBox(height: 4),
+                Text('${fmtTime(now)}:${two(now.second)}', style: number.copyWith(color: c.accent)),
               ]),
             ]),
           ),
-        const SizedBox(height: 20),
-        _PunchButton(state: _state, busy: _busy, step: _step, worked: worked, onIn: _punchIn, onOut: _punchOut),
-        const SizedBox(height: 20),
+        const SizedBox(height: 28),
+        Center(
+          child: _RoundPunch(
+            state: _state,
+            dayOff: dayOff,
+            busy: _busy,
+            step: _step,
+            worked: worked,
+            onIn: _punchIn,
+            onOut: _punchOut,
+          ),
+        ),
+        const SizedBox(height: 22),
+        Wrap(alignment: WrapAlignment.center, spacing: 8, runSpacing: 8, children: [
+          if (_state == 'OPEN') ...[
+            GwPill('In at ${fmtTime(inAt)}', tone: GwTone.success, dot: true),
+            GwPill('Worked ${fmtDuration(worked)}', tone: GwTone.brand),
+          ] else if (_state == 'COMPLETED') ...[
+            GwPill('${fmtTime(inAt)} – ${fmtTime(outAt)}', tone: GwTone.success, dot: true),
+            GwPill('Worked ${fmtDuration(worked)}', tone: GwTone.brand),
+          ] else ...[
+            const GwPill('Not punched in', dot: true),
+            const GwPill('Selfie + location needed', tone: GwTone.brand),
+          ],
+        ]),
+        const SizedBox(height: 28),
+        _WeekStrip(history: _history, onTap: widget.openAttendance),
+        const SizedBox(height: 16),
         Row(children: [
-          Expanded(child: _QuickTile(icon: Icons.calendar_month_outlined, label: 'History', onTap: widget.openAttendance)),
+          Expanded(child: _QuickTile(icon: Icons.history, label: 'Attendance history', onTap: widget.openAttendance)),
           const SizedBox(width: 10),
-          Expanded(child: _QuickTile(icon: Icons.description_outlined, label: 'Service report', onTap: widget.openReports)),
+          Expanded(child: _QuickTile(icon: Icons.note_add_outlined, label: 'New service report', onTap: widget.openReports)),
         ]),
       ]),
     );
   }
 }
 
-class _Stat extends StatelessWidget {
-  const _Stat(this.label, this.value);
-  final String label;
-  final String value;
-
-  @override
-  Widget build(BuildContext context) => Expanded(
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text(label, style: const TextStyle(color: EafsColors.muted, fontSize: 12)),
-          const SizedBox(height: 2),
-          Text(value, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
-        ]),
-      );
-}
-
-class _PunchButton extends StatelessWidget {
-  const _PunchButton(
-      {required this.state, required this.busy, required this.step, required this.worked, required this.onIn,
-      required this.onOut});
+/// The big round button with a soft brand glow (approved design).
+class _RoundPunch extends StatelessWidget {
+  const _RoundPunch({required this.state, required this.dayOff, required this.busy, required this.step,
+    required this.worked, required this.onIn, required this.onOut});
   final String state;
+  final bool dayOff;
   final bool busy;
   final String step;
   final Duration worked;
@@ -229,47 +251,165 @@ class _PunchButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (state == 'COMPLETED') {
-      return Container(
-        height: 64,
-        alignment: Alignment.center,
-        decoration: BoxDecoration(color: const Color(0xFFE2E8F0), borderRadius: BorderRadius.circular(EafsRadius.button)),
-        child: Row(mainAxisSize: MainAxisSize.min, children: [
-          const Icon(Icons.check_circle, color: EafsColors.success),
-          const SizedBox(width: 10),
-          Text('Day completed · ${fmtDuration(worked)}',
-              style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: EafsColors.body)),
-        ]),
-      );
-    }
+    final c = context.gw;
+    final dark = context.isDark;
+    final completed = state == 'COMPLETED';
     final open = state == 'OPEN';
-    return SizedBox(
-      height: 64,
-      child: FilledButton(
-        style: FilledButton.styleFrom(
-          backgroundColor: open ? EafsColors.ink : EafsColors.primary,
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(EafsRadius.button)),
-          elevation: 4,
-          shadowColor: const Color(0x470F766E),
+    final enabled = !busy && !completed && !(dayOff && !open);
+
+    final IconData icon;
+    final String title;
+    final String hint;
+    Color iconColour = c.accent;
+    if (completed) {
+      icon = Icons.check_circle_outline;
+      title = 'Day completed';
+      hint = fmtDuration(worked).toUpperCase();
+      iconColour = GwTone.success.fg(context);
+    } else if (open) {
+      icon = Icons.logout;
+      title = 'Punch Out';
+      hint = 'GPS ONLY';
+    } else if (dayOff) {
+      icon = Icons.weekend_outlined;
+      title = 'Day off';
+      hint = 'NO SHIFT TODAY';
+      iconColour = c.muted;
+    } else {
+      icon = Icons.power_settings_new;
+      title = 'Punch In';
+      hint = 'SELFIE + GPS';
+    }
+
+    final glow = dark
+        ? const [
+            BoxShadow(color: Color(0x290B4F8A), spreadRadius: 14),
+            BoxShadow(color: Color(0x140B4F8A), spreadRadius: 30),
+            BoxShadow(color: Color(0x732878C7), blurRadius: 64),
+          ]
+        : const [
+            BoxShadow(color: Color(0x120B4F8A), spreadRadius: 14),
+            BoxShadow(color: Color(0x0A0B4F8A), spreadRadius: 30),
+            BoxShadow(color: Color(0x2E0B4F8A), blurRadius: 40, offset: Offset(0, 18)),
+          ];
+
+    return Semantics(
+      button: true,
+      enabled: enabled,
+      label: '$title. $hint',
+      child: Container(
+        width: 212,
+        height: 212,
+        decoration: BoxDecoration(
+          shape: BoxShape.circle,
+          boxShadow: enabled || busy ? glow : const [],
         ),
-        onPressed: busy ? null : (open ? onOut : onIn),
-        child: busy
-            ? Row(mainAxisSize: MainAxisSize.min, children: [
-                const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2.5, color: Colors.white)),
-                const SizedBox(width: 12),
-                Text(step),
-              ])
-            : Row(children: [
-                Icon(open ? Icons.logout : Icons.login),
-                const SizedBox(width: 12),
-                Expanded(
-                    child: Text(open ? 'Punch Out' : 'Punch In',
-                        style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w600))),
-                Text(open ? 'GPS only' : 'Selfie + GPS', style: const TextStyle(fontSize: 12, color: Colors.white70)),
-              ]),
+        child: Material(
+          color: dark ? const Color(0xFF111B2C) : Colors.white,
+          shape: CircleBorder(side: BorderSide(color: dark ? const Color(0xFF2D5A8E) : const Color(0xFFBFD4EA))),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            onTap: enabled ? (open ? onOut : onIn) : null,
+            child: Center(
+              child: busy
+                  ? Column(mainAxisSize: MainAxisSize.min, children: [
+                      SizedBox(width: 40, height: 40, child: CircularProgressIndicator(strokeWidth: 3, color: c.accent)),
+                      const SizedBox(height: 14),
+                      Text(step, style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: c.text)),
+                    ])
+                  : Column(mainAxisSize: MainAxisSize.min, children: [
+                      Icon(icon, size: 42, color: iconColour),
+                      const SizedBox(height: 10),
+                      Text(title, style: TextStyle(fontSize: 22, fontWeight: FontWeight.w700, color: c.text)),
+                      const SizedBox(height: 6),
+                      Text(hint, style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, letterSpacing: 1, color: c.muted)),
+                    ]),
+            ),
+          ),
+        ),
       ),
     );
   }
+}
+
+/// Mon–Sun of this week: present (green), late (amber), today (blue), nothing yet (grey).
+class _WeekStrip extends StatelessWidget {
+  const _WeekStrip({required this.history, required this.onTap});
+  final List<Map<String, dynamic>> history;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.gw;
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    final monday = today.subtract(Duration(days: today.weekday - 1));
+    final byDay = <String, Map<String, dynamic>>{};
+    for (final r in history) {
+      final d = parseDate(r['attendance_date'] ?? r['punched_in_at']);
+      if (d != null) byDay['${d.year}-${d.month}-${d.day}'] = r;
+    }
+    const names = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+    final present = GwTone.success.fg(context);
+    final late = GwTone.warning.fg(context);
+
+    return Column(children: [
+      Row(children: [
+        for (var i = 0; i < 7; i++)
+          Expanded(
+            child: Builder(builder: (context) {
+              final day = monday.add(Duration(days: i));
+              final r = byDay['${day.year}-${day.month}-${day.day}'];
+              final isToday = day == today;
+              final dot = r == null
+                  ? (isToday ? c.accent : c.empty)
+                  : (r['late_status'] == 'LATE' ? late : present);
+              return Padding(
+                padding: EdgeInsets.only(left: i == 0 ? 0 : 3, right: i == 6 ? 0 : 3),
+                child: InkWell(
+                  onTap: onTap,
+                  borderRadius: BorderRadius.circular(10),
+                  child: Container(
+                    height: 58,
+                    decoration: BoxDecoration(
+                      color: isToday ? c.accentSoft : c.surface,
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(color: isToday ? c.accent : c.border),
+                    ),
+                    child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+                      Text(names[i], style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: c.muted)),
+                      const SizedBox(height: 6),
+                      Container(width: 8, height: 8, decoration: BoxDecoration(color: dot, shape: BoxShape.circle)),
+                    ]),
+                  ),
+                ),
+              );
+            }),
+          ),
+      ]),
+      const SizedBox(height: 8),
+      Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+        _Key('Present', present),
+        const SizedBox(width: 14),
+        _Key('Late', late),
+        const SizedBox(width: 14),
+        _Key('Today', c.accent),
+      ]),
+    ]);
+  }
+}
+
+class _Key extends StatelessWidget {
+  const _Key(this.label, this.colour);
+  final String label;
+  final Color colour;
+
+  @override
+  Widget build(BuildContext context) => Row(mainAxisSize: MainAxisSize.min, children: [
+        Container(width: 7, height: 7, decoration: BoxDecoration(color: colour, shape: BoxShape.circle)),
+        const SizedBox(width: 5),
+        Text(label, style: TextStyle(fontSize: 11.5, color: context.gw.muted)),
+      ]);
 }
 
 class _QuickTile extends StatelessWidget {
@@ -281,11 +421,11 @@ class _QuickTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) => EafsCard(
         onTap: onTap,
-        padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 10),
-        child: Column(children: [
-          Icon(icon, color: EafsColors.primary),
-          const SizedBox(height: 8),
-          Text(label, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13)),
+        padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 12),
+        child: Row(children: [
+          Icon(icon, color: context.gw.accent, size: 22),
+          const SizedBox(width: 10),
+          Expanded(child: Text(label, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13))),
         ]),
       );
 }

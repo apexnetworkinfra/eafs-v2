@@ -11,6 +11,6 @@ class ComingSoonPage extends StatelessWidget {
     return EmptyState(
         icon: icon,
         title: '$module is coming next',
-        message: 'This module already works in the backend and will appear here in an upcoming update.');
+        message: 'This module is being rebuilt in the new design and will appear here in an upcoming update.');
   }
 }

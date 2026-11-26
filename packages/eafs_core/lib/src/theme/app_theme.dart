@@ -2,94 +2,135 @@ import 'package:flutter/material.dart';
 
 import 'tokens.dart';
 
-/// Material 3 theme shared by the employee and admin apps.
+/// Material 3 themes (light and dark) shared by the employee and admin apps.
 abstract final class EafsTheme {
-  static ThemeData light() {
+  static ThemeData light() => _build(Brightness.light, GwColors.light);
+  static ThemeData dark() => _build(Brightness.dark, GwColors.dark);
+
+  static ThemeData _build(Brightness brightness, GwColors c) {
+    final isDark = brightness == Brightness.dark;
     final scheme = ColorScheme.fromSeed(
       seedColor: EafsColors.primary,
-      primary: EafsColors.primary,
-      surface: EafsColors.surface,
+      brightness: brightness,
+    ).copyWith(
+      primary: isDark ? c.accent : EafsColors.primary,
+      onPrimary: isDark ? EafsColors.navy : Colors.white,
+      surface: c.surface,
+      onSurface: c.text,
       error: EafsColors.danger,
+      outline: c.border,
+      outlineVariant: c.border,
     );
-    // System font (Roboto on Android, Segoe UI on Windows, SF on iPhone): no runtime download.
-    final text = Typography.material2021(platform: TargetPlatform.android).black.apply(
-          bodyColor: EafsColors.ink,
-          displayColor: EafsColors.ink,
+    final base = isDark ? Typography.material2021().white : Typography.material2021().black;
+    final text = base.apply(fontFamily: kEafsFont, bodyColor: c.text, displayColor: c.text);
+    final buttonText = const TextStyle(fontFamily: kEafsFont, fontSize: 15, fontWeight: FontWeight.w600);
+    final buttonShape = RoundedRectangleBorder(borderRadius: BorderRadius.circular(EafsRadius.button));
+    OutlineInputBorder border(Color colour, [double width = 1]) => OutlineInputBorder(
+          borderRadius: BorderRadius.circular(EafsRadius.input),
+          borderSide: BorderSide(color: colour, width: width),
         );
 
     return ThemeData(
       useMaterial3: true,
+      brightness: brightness,
       colorScheme: scheme,
-      scaffoldBackgroundColor: EafsColors.background,
+      fontFamily: kEafsFont,
+      scaffoldBackgroundColor: c.page,
       textTheme: text,
-      appBarTheme: const AppBarTheme(
-        backgroundColor: EafsColors.background,
-        foregroundColor: EafsColors.ink,
+      extensions: [c],
+      appBarTheme: AppBarTheme(
+        backgroundColor: c.surface,
+        foregroundColor: c.text,
+        surfaceTintColor: Colors.transparent,
         elevation: 0,
+        scrolledUnderElevation: 0,
         centerTitle: false,
+        shape: Border(bottom: BorderSide(color: c.border)),
+        titleTextStyle: TextStyle(fontFamily: kEafsFont, fontSize: 18, fontWeight: FontWeight.w700, color: c.text),
       ),
       cardTheme: CardThemeData(
-        color: EafsColors.surface,
+        color: c.surface,
         elevation: 0,
         margin: EdgeInsets.zero,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(EafsRadius.card),
+          side: BorderSide(color: c.border),
         ),
       ),
       filledButtonTheme: FilledButtonThemeData(
         style: FilledButton.styleFrom(
-          minimumSize: const Size(kEafsMinTouch, 52),
+          minimumSize: const Size(kEafsMinTouch, 48),
           backgroundColor: EafsColors.primary,
           foregroundColor: Colors.white,
-          textStyle: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(EafsRadius.card),
-          ),
+          disabledBackgroundColor: c.raised,
+          textStyle: buttonText,
+          shape: buttonShape,
         ),
       ),
       outlinedButtonTheme: OutlinedButtonThemeData(
         style: OutlinedButton.styleFrom(
           minimumSize: const Size(kEafsMinTouch, 44),
-          foregroundColor: EafsColors.ink,
-          side: const BorderSide(color: EafsColors.line),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(EafsRadius.input),
-          ),
+          foregroundColor: c.text,
+          side: BorderSide(color: c.border),
+          textStyle: buttonText,
+          shape: buttonShape,
         ),
+      ),
+      textButtonTheme: TextButtonThemeData(
+        style: TextButton.styleFrom(foregroundColor: c.accent, textStyle: buttonText, shape: buttonShape),
       ),
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
-        fillColor: EafsColors.surface,
+        fillColor: c.surface,
         contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 14),
-        border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(EafsRadius.input),
-          borderSide: const BorderSide(color: EafsColors.line),
-        ),
-        enabledBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(EafsRadius.input),
-          borderSide: const BorderSide(color: EafsColors.line),
-        ),
-        focusedBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(EafsRadius.input),
-          borderSide: const BorderSide(color: EafsColors.primary, width: 1.5),
+        hintStyle: TextStyle(color: c.muted),
+        border: border(c.border),
+        enabledBorder: border(c.border),
+        focusedBorder: border(c.accent, 1.5),
+        errorBorder: border(EafsColors.danger),
+      ),
+      segmentedButtonTheme: SegmentedButtonThemeData(
+        style: SegmentedButton.styleFrom(
+          selectedBackgroundColor: c.accentSoft,
+          selectedForegroundColor: c.accent,
+          foregroundColor: c.muted,
+          side: BorderSide(color: c.border),
+          shape: buttonShape,
         ),
       ),
       navigationBarTheme: NavigationBarThemeData(
-        backgroundColor: EafsColors.surface,
-        indicatorColor: EafsColors.primarySoft,
+        backgroundColor: c.surface,
+        surfaceTintColor: Colors.transparent,
+        indicatorColor: c.accentSoft,
+        height: 68,
+        iconTheme: WidgetStateProperty.resolveWith(
+          (s) => IconThemeData(size: 23, color: s.contains(WidgetState.selected) ? c.accent : c.muted),
+        ),
         labelTextStyle: WidgetStateProperty.resolveWith(
-          (states) => TextStyle(
+          (s) => TextStyle(
+            fontFamily: kEafsFont,
             fontSize: 11,
-            fontWeight: states.contains(WidgetState.selected)
-                ? FontWeight.w600
-                : FontWeight.w500,
-            color: states.contains(WidgetState.selected)
-                ? EafsColors.primary
-                : EafsColors.muted,
+            fontWeight: s.contains(WidgetState.selected) ? FontWeight.w600 : FontWeight.w500,
+            color: s.contains(WidgetState.selected) ? c.accent : c.muted,
           ),
         ),
       ),
-      dividerColor: EafsColors.line,
+      dialogTheme: DialogThemeData(
+        backgroundColor: c.surface,
+        surfaceTintColor: Colors.transparent,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(EafsRadius.dialog)),
+      ),
+      bottomSheetTheme: BottomSheetThemeData(
+        backgroundColor: c.surface,
+        surfaceTintColor: Colors.transparent,
+        shape: const RoundedRectangleBorder(
+            borderRadius: BorderRadius.vertical(top: Radius.circular(EafsRadius.sheet))),
+      ),
+      snackBarTheme: const SnackBarThemeData(behavior: SnackBarBehavior.floating),
+      dividerTheme: DividerThemeData(color: c.border, space: 1, thickness: 1),
+      dividerColor: c.border,
+      listTileTheme: ListTileThemeData(iconColor: c.muted, textColor: c.text),
+      progressIndicatorTheme: ProgressIndicatorThemeData(color: c.accent),
     );
   }
 }

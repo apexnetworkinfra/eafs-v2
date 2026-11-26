@@ -1,4 +1,4 @@
-/// Shared core for the EA&FS employee and admin apps.
+/// Shared core for the Grazetech Workforce employee and admin apps.
 library;
 
 export 'src/api/api_client.dart';
@@ -9,5 +9,7 @@ export 'src/theme/app_theme.dart';
 export 'src/theme/tokens.dart';
 export 'src/ui/change_password_page.dart';
 export 'src/ui/login_page.dart';
+export 'src/theme/appearance.dart';
+export 'src/widgets/brand.dart';
 export 'src/widgets/common.dart';
 export 'src/widgets/status_chip.dart';
