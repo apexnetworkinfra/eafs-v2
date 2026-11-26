@@ -1,6 +1,8 @@
 import 'package:eafs_core/eafs_core.dart';
 import 'package:flutter/material.dart';
 
+import '../widgets/account_dialogs.dart';
+
 const _categories = {
   'EXIT': ('Exit', DocCategory.exit, Icons.workspace_premium_outlined),
   'SERVICE': ('Service', DocCategory.service, Icons.description_outlined),
@@ -75,7 +77,15 @@ class _EmployeeDetailPageState extends State<EmployeeDetailPage> {
           return RefreshIndicator(
             onRefresh: reload,
             child: ListView(padding: const EdgeInsets.all(EafsSpace.xxl), children: [
-              _Header(person: person, onRelieve: status == 'ACTIVE' ? () => _relieve('${person['name']}') : null),
+              _Header(
+                person: person,
+                onRelieve: status == 'ACTIVE' ? () => _relieve('${person['name']}') : null,
+                onResetPassword: status == 'ACTIVE'
+                    ? () => showDialog(
+                        context: context,
+                        builder: (_) => ResetPasswordDialog(session: widget.session, account: widget.employee))
+                    : null,
+              ),
               const SizedBox(height: EafsSpace.xl),
               EafsCard(
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -122,9 +132,10 @@ class _EmployeeDetailPageState extends State<EmployeeDetailPage> {
 }
 
 class _Header extends StatelessWidget {
-  const _Header({required this.person, this.onRelieve});
+  const _Header({required this.person, this.onRelieve, this.onResetPassword});
   final Map<String, dynamic> person;
   final VoidCallback? onRelieve;
+  final VoidCallback? onResetPassword;
 
   @override
   Widget build(BuildContext context) {
@@ -153,6 +164,14 @@ class _Header extends StatelessWidget {
           Text('${person['employee_code'] ?? 'No Employee ID'} · ${person['branch_name'] ?? ''}',
               style: const TextStyle(color: Color(0xFF94A3B8))),
         ]),
+        if (onResetPassword != null)
+          OutlinedButton.icon(
+            style: OutlinedButton.styleFrom(
+                foregroundColor: Colors.white, side: const BorderSide(color: Color(0xFF334155))),
+            onPressed: onResetPassword,
+            icon: const Icon(Icons.lock_reset, size: 18),
+            label: const Text('Reset password'),
+          ),
         if (onRelieve != null)
           OutlinedButton.icon(
             style: OutlinedButton.styleFrom(
