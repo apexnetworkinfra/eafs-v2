@@ -1,0 +1,79 @@
+import os
+import unittest
+from unittest.mock import patch
+
+import test_attendance as base
+from app.attendance_management import day_status, distance_m
+from datetime import date
+
+
+class DayStatusRules(unittest.TestCase):
+    """Locked rule: no fixed hours; >= 8 h Present, >= 4.5 h Half day, else Short day."""
+    day = date(2026, 11, 25)
+    today = date(2026, 11, 27)
+
+    def status(self, **row):
+        return day_status({'source': 'NONE', 'state': None, 'day_off': None, **row}, self.day, self.today, None)
+
+    def test_hours(self):
+        self.assertEqual(self.status(source='PUNCH', state='COMPLETED', working_duration_seconds=8 * 3600), 'PRESENT')
+        self.assertEqual(self.status(source='PUNCH', state='COMPLETED', working_duration_seconds=5 * 3600), 'HALF_DAY')
+        self.assertEqual(self.status(source='PUNCH', state='COMPLETED', working_duration_seconds=3 * 3600), 'SHORT_DAY')
+
+    def test_absent_off_and_incomplete(self):
+        self.assertEqual(self.status(), 'ABSENT')
+        self.assertEqual(self.status(day_off={'kind': 'WEEKLY_OFF'}), 'OFF')
+        self.assertEqual(self.status(source='PUNCH', state='COMPLETED', day_off={'kind': 'HOLIDAY'}), 'OFF_DAY_WORK')
+        self.assertEqual(self.status(source='PUNCH', state='OPEN'), 'INCOMPLETE')
+        self.assertEqual(day_status({'source': 'NONE', 'state': None, 'day_off': None}, self.today, self.today, None), 'NOT_PUNCHED_IN')
+        self.assertEqual(self.status(source='MANUAL', manual_status='LEAVE'), 'ON_LEAVE')
+
+    def test_distance(self):
+        self.assertEqual(distance_m(12.5, 77.5, 12.5, 77.5), 0)
+        self.assertTrue(1050 < distance_m(12.5, 77.5, 12.5, 77.51) < 1110)
+
+
+@unittest.skipUnless(os.environ.get("EAFS_TEST_DATABASE_URL"), "Real PostgreSQL test URL required")
+class LiveAttendanceApi(unittest.TestCase):
+    setUp = base.AttendanceTests.setUp
+    execute = base.AttendanceTests.execute
+    login = base.AttendanceTests.login
+    headers = base.AttendanceTests.headers
+    create = base.AttendanceTests.create
+    update = base.AttendanceTests.update
+    branch = base.AttendanceTests.branch
+    post = base.AttendanceTests.post
+    photo = base.AttendanceTests.photo
+    punch = base.AttendanceTests.punch
+
+    def test_out_of_range_is_allowed_and_flagged(self):
+        branch_id = self.execute('SELECT branch_id FROM employees WHERE id=%s', (self.person['id'],))[0][0]
+        r = self.client.put(f'/api/v1/branches/{branch_id}/geofence', headers=self.headers(),
+                            json={'latitude': 12.5, 'longitude': 77.51, 'geofence_m': 150})
+        self.assertEqual(r.status_code, 200, r.text)
+        self.punch()  # 12.5, 77.5 is about 1.1 km away: still accepted
+        data = self.client.get('/api/v1/attendance-management/daily', headers=self.headers()).json()
+        row = next(x for x in data['records'] if x['employee_id'] == self.person['id'])
+        self.assertTrue(row['out_of_range'])
+        self.assertGreater(row['distance_m'], 1000)
+        self.assertEqual(row['day_status'], 'WORKING')
+        self.assertEqual(data['summary']['live']['OUT_OF_RANGE'], 1)
+        only = self.client.get('/api/v1/attendance-management/daily', headers=self.headers(), params={'status': 'OUT_OF_RANGE'}).json()
+        self.assertEqual([x['employee_id'] for x in only['records']], [self.person['id']])
+
+    def test_geofence_is_manager_only(self):
+        branch_id = self.execute('SELECT branch_id FROM employees WHERE id=%s', (self.person['id'],))[0][0]
+        r = self.client.put(f'/api/v1/branches/{branch_id}/geofence', headers=self.headers(self.token),
+                            json={'latitude': 12.5, 'longitude': 77.5})
+        self.assertEqual(r.status_code, 403)
+
+    def test_punch_out_too_soon(self):
+        row = self.punch()
+        with patch.dict(os.environ, {'PUNCH_OUT_MIN_SECONDS': '300'}):
+            r = self.post(f"/{row['id']}/punch-out", {'location': self.loc})
+        self.assertEqual(r.status_code, 409, r.text)
+        self.assertIn('5 minutes', r.text)
+
+
+if __name__ == '__main__':
+    unittest.main()

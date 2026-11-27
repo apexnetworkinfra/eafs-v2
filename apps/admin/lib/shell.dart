@@ -7,6 +7,7 @@ import 'pages/dashboard_page.dart';
 import 'pages/employees_page.dart';
 import 'pages/hr_accounts_page.dart';
 import 'pages/joining_page.dart';
+import 'pages/live_attendance_page.dart';
 
 class AdminModule {
   const AdminModule(this.label, this.icon, this.group, {this.managerOnly = false});
@@ -66,6 +67,7 @@ class _AdminShellState extends State<AdminShell> {
     final s = widget.session;
     return switch (module.label) {
       'Dashboard' => DashboardPage(session: s, open: _open),
+      'Live Attendance' => LiveAttendancePage(session: s),
       'Employees' => EmployeesPage(session: s),
       'Branches' => BranchesPage(session: s),
       'HR/Admin Accounts' => HrAccountsPage(session: s),

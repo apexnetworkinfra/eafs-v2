@@ -36,6 +36,7 @@ jobs:
       - name: Run tests against a throwaway PostgreSQL
         env:
           EAFS_TEST_DATABASE_URL: postgresql://eafs_test:eafs_test_only@localhost:5432/eafs_test
+          PUNCH_OUT_MIN_SECONDS: "0"
         run: python -m unittest discover -s tests -v
 
   package:
