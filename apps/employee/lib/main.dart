@@ -33,6 +33,7 @@ class _EmployeeAppState extends State<EmployeeApp> {
       debugShowCheckedModeBanner: false,
       theme: EafsTheme.light(),
       darkTheme: EafsTheme.dark(),
+      builder: (context, child) => UpdateNotice(apkName: 'grazetech-workforce.apk', child: child ?? const SizedBox()),
       themeMode: appearance.mode,
       home: ListenableBuilder(
         listenable: session,

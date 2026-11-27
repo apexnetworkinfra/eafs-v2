@@ -117,6 +117,8 @@ class ProfilePage extends StatelessWidget {
               ),
             ]),
           ),
+          const SizedBox(height: 16),
+          const Center(child: BuildLabel()),
         ]),
       ),
     );

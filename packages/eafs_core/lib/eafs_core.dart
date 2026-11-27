@@ -10,6 +10,7 @@ export 'src/theme/tokens.dart';
 export 'src/ui/change_password_page.dart';
 export 'src/ui/login_page.dart';
 export 'src/theme/appearance.dart';
+export 'src/ui/update_notice.dart';
 export 'src/widgets/brand.dart';
 export 'src/widgets/common.dart';
 export 'src/widgets/status_chip.dart';

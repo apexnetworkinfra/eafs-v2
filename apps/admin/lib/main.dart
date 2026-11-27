@@ -1,4 +1,5 @@
 import 'package:eafs_core/eafs_core.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 
 import 'shell.dart';
@@ -27,6 +28,8 @@ class _AdminAppState extends State<AdminApp> {
       title: 'Grazetech Workforce Admin',
       debugShowCheckedModeBanner: false,
       theme: EafsTheme.light(),
+      builder: (context, child) =>
+          UpdateNotice(apkName: kIsWeb ? null : 'grazetech-workforce-admin.apk', child: child ?? const SizedBox()),
       home: ListenableBuilder(
         listenable: session,
         builder: (context, _) {

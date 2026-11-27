@@ -122,6 +122,11 @@ APKS = (
     ('grazetech-workforce.apk', 'employee-apk', 'employee APK'),
     ('grazetech-workforce-admin.apk', 'admin-apk', 'admin APK'),
 )
+# Small version files the apps read to show "Update available"; published after their APK.
+APK_VERSIONS = (
+    ('grazetech-workforce.json', 'employee-apk-version'),
+    ('grazetech-workforce-admin.json', 'admin-apk-version'),
+)
 
 def update_web(quiet=False):
     assets = release_assets('apps-latest')
@@ -158,6 +163,20 @@ def update_web(quiet=False):
             part.replace(target / asset_name)
             target.chmod(0o755)
             write_state(state_name, stamp(apk))
+            changed = True
+        for asset_name, state_name in APK_VERSIONS:
+            meta = assets.get(asset_name)
+            apk_name = asset_name.replace('.json', '.apk')
+            apk = assets.get(apk_name)
+            # Only advertise a version once its APK is the one being served.
+            if not meta or not apk or stamp(meta) == read_state(state_name) or not (WEB / 'download' / apk_name).exists():
+                continue
+            target = WEB / 'download'
+            part = target / (asset_name + '.part')
+            download(meta, part)
+            part.chmod(0o644)
+            part.replace(target / asset_name)
+            write_state(state_name, stamp(meta))
             changed = True
     if changed:
         say('Website: https://attendance.grazetech.in')
