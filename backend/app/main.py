@@ -52,7 +52,7 @@ def live():
 def ready():
     try:
         with psycopg.connect(os.environ["DATABASE_URL"], connect_timeout=3) as conn:
-            version = conn.execute("SELECT version FROM schema_migrations WHERE version = 18").fetchone()
+            version = conn.execute("SELECT version FROM schema_migrations WHERE version = 19").fetchone()
             if not version:
                 raise RuntimeError("Schema unavailable")
         return {"status": "ready"}

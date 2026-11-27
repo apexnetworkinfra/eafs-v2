@@ -87,10 +87,10 @@ class EafsApiClient {
           headers: _headers(contentType: contentType, idempotencyKey: idempotencyKey), body: bytes)));
 
   /// Authenticated download (PDFs, images).
-  Future<Uint8List> getBytes(String path) async {
+  Future<Uint8List> getBytes(String path, {Map<String, String>? query}) async {
     final headers = <String, String>{};
     if (_token != null) headers['Authorization'] = 'Bearer $_token';
-    final res = await _send(() => _http.get(uri(path), headers: headers));
+    final res = await _send(() => _http.get(uri(path, query), headers: headers));
     if (res.statusCode >= 200 && res.statusCode < 300) return res.bodyBytes;
     _decode(res);
     throw EafsApiException(res.statusCode, 'Download failed');

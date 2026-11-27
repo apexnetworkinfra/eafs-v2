@@ -59,8 +59,24 @@ class BranchesPage extends StatelessWidget {
                               fontWeight: FontWeight.w500,
                               color: b['letter_signatory_name'] == null ? EafsColors.warningInk : EafsColors.body),
                         ),
+                        const SizedBox(height: 4),
+                        Text(
+                          b['latitude'] == null
+                              ? 'Office location: not set (distance and "Out of range" not shown)'
+                              : 'Office location: ${b['latitude']}, ${b['longitude']} · radius ${b['geofence_m'] ?? 150} m',
+                          style: TextStyle(fontSize: 13, color: b['latitude'] == null ? EafsColors.warningInk : EafsColors.body),
+                        ),
                       ]),
                     ),
+                    OutlinedButton(
+                      onPressed: () async {
+                        final saved = await showDialog<bool>(
+                            context: context, builder: (_) => _GeofenceDialog(session: session, branch: b));
+                        if (saved == true) reload();
+                      },
+                      child: const Text('Office location'),
+                    ),
+                    const SizedBox(width: 8),
                     OutlinedButton(
                       onPressed: () async {
                         final saved = await showDialog<bool>(
@@ -125,6 +141,86 @@ class _SignatoryDialogState extends State<_SignatoryDialog> {
           TextField(
               controller: _title,
               decoration: const InputDecoration(labelText: 'Designation', hintText: 'e.g. Branch Manager')),
+        ]),
+      ),
+      actions: [
+        TextButton(onPressed: _busy ? null : () => Navigator.of(context).pop(false), child: const Text('Cancel')),
+        FilledButton(
+            style: FilledButton.styleFrom(minimumSize: const Size(0, 44)),
+            onPressed: _busy ? null : _save,
+            child: Text(_busy ? 'Saving…' : 'Save')),
+      ],
+    );
+  }
+}
+
+/// Office location for distance and the "Out of range" tag. Punches are never blocked by it.
+class _GeofenceDialog extends StatefulWidget {
+  const _GeofenceDialog({required this.session, required this.branch});
+  final EafsSession session;
+  final Map<String, dynamic> branch;
+
+  @override
+  State<_GeofenceDialog> createState() => _GeofenceDialogState();
+}
+
+class _GeofenceDialogState extends State<_GeofenceDialog> {
+  late final _lat = TextEditingController(text: '${widget.branch['latitude'] ?? ''}');
+  late final _lon = TextEditingController(text: '${widget.branch['longitude'] ?? ''}');
+  late final _radius = TextEditingController(text: '${widget.branch['geofence_m'] ?? 150}');
+  bool _busy = false;
+
+  @override
+  void dispose() {
+    _lat.dispose();
+    _lon.dispose();
+    _radius.dispose();
+    super.dispose();
+  }
+
+  Future<void> _save() async {
+    final lat = double.tryParse(_lat.text.trim());
+    final lon = double.tryParse(_lon.text.trim());
+    final radius = int.tryParse(_radius.text.trim());
+    if (lat == null || lon == null || lat.abs() > 90 || lon.abs() > 180) {
+      showMessage(context, 'Enter a valid latitude (-90 to 90) and longitude (-180 to 180).', error: true);
+      return;
+    }
+    if (radius == null || radius < 20 || radius > 5000) {
+      showMessage(context, 'Radius must be between 20 and 5000 metres.', error: true);
+      return;
+    }
+    setState(() => _busy = true);
+    try {
+      await widget.session.api.put('/api/v1/branches/${widget.branch['id']}/geofence',
+          {'latitude': lat, 'longitude': lon, 'geofence_m': radius});
+      if (mounted) Navigator.of(context).pop(true);
+    } catch (e) {
+      if (mounted) showMessage(context, e, error: true);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    const number = TextInputType.numberWithOptions(decimal: true, signed: true);
+    return AlertDialog(
+      title: Text('Office location · ${widget.branch['name']}'),
+      content: SizedBox(
+        width: 420,
+        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text('In Google Maps, long-press the office and copy the two numbers shown (latitude, longitude).',
+              style: TextStyle(fontSize: 13, color: context.gw.muted)),
+          const SizedBox(height: 12),
+          TextField(controller: _lat, keyboardType: number, decoration: const InputDecoration(labelText: 'Latitude', hintText: 'e.g. 8.7139')),
+          const SizedBox(height: 12),
+          TextField(controller: _lon, keyboardType: number, decoration: const InputDecoration(labelText: 'Longitude', hintText: 'e.g. 77.7567')),
+          const SizedBox(height: 12),
+          TextField(
+              controller: _radius,
+              keyboardType: TextInputType.number,
+              decoration: const InputDecoration(labelText: 'Radius (metres)', hintText: '150')),
         ]),
       ),
       actions: [

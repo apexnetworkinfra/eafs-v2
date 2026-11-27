@@ -176,7 +176,7 @@ class Module1Tests(unittest.TestCase):
                 else:migrate();migrate()
             with psycopg.connect(url) as c:
                 self.assertEqual(c.execute('SELECT count(*) FROM employees').fetchone()[0],5 if multiple else 4)
-                self.assertEqual(c.execute('SELECT max(version) FROM schema_migrations').fetchone()[0],9 if multiple else 18)
+                self.assertEqual(c.execute('SELECT max(version) FROM schema_migrations').fetchone()[0],9 if multiple else 19)
                 if multiple:self.assertEqual(c.execute("SELECT count(*) FROM employees WHERE role='ADMIN'").fetchone()[0],2)
                 else:
                     self.assertEqual(c.execute('SELECT count(*) FROM branches').fetchone()[0],0)

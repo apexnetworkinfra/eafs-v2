@@ -1,5 +1,5 @@
 """Read-only calendars/reports plus audited manual attendance. Real punches remain in attendance.py."""
-import calendar,io,os
+import calendar,io,math,os
 from datetime import date,timedelta
 from typing import Literal
 from uuid import UUID
@@ -22,6 +22,42 @@ def check_scope(actor,branch):
         return actor['branch_id']
     return branch
 
+FULL_DAY_SECONDS=8*3600   # locked rule: 8 h worked = full day (no fixed office hours)
+HALF_DAY_SECONDS=int(4.5*3600)
+
+def distance_m(lat1,lon1,lat2,lon2):
+    """Great-circle distance in metres (haversine)."""
+    r=6371000.0;p1,p2=math.radians(float(lat1)),math.radians(float(lat2))
+    dp=p2-p1;dl=math.radians(float(lon2)-float(lon1))
+    a=math.sin(dp/2)**2+math.cos(p1)*math.cos(p2)*math.sin(dl/2)**2
+    return int(round(2*r*math.asin(math.sqrt(a))))
+
+def day_status(row,day,today,now):
+    """One status per employee per day for the hours-based rule:
+    leave > off day > incomplete/working > hours (>=8 h Present, >=4.5 h Half day, else Short) > Absent."""
+    state=row.get('state');off=row.get('day_off');source=row.get('source')
+    if source=='MANUAL':
+        return {'FULL_DAY':'PRESENT','HALF_DAY':'HALF_DAY','LEAVE':'ON_LEAVE'}.get(row.get('manual_status'),'PRESENT')
+    if source=='PUNCH':
+        if off:return 'OFF_DAY_WORK'
+        if state=='OPEN':return 'WORKING' if day>=today else 'INCOMPLETE'
+        secs=row.get('working_duration_seconds') or 0
+        return 'PRESENT' if secs>=FULL_DAY_SECONDS else 'HALF_DAY' if secs>=HALF_DAY_SECONDS else 'SHORT_DAY'
+    if off:return 'OFF'
+    return 'NOT_PUNCHED_IN' if day>=today else 'ABSENT'
+
+def add_live_fields(row,geo,day,today,now):
+    b=geo.get(row.get('branch_id')) or {}
+    row['distance_m']=None;row['out_of_range']=None;row['geofence_m']=b.get('geofence_m')
+    if row.get('in_lat') is not None and b.get('latitude') is not None:
+        row['distance_m']=distance_m(row['in_lat'],row['in_lon'],b['latitude'],b['longitude'])
+        row['out_of_range']=row['distance_m']>(b.get('geofence_m') or 150)
+    if row.get('state')=='OPEN' and row.get('punched_in_at') is not None and day>=today:
+        row['worked_seconds']=max(0,int((now-row['punched_in_at']).total_seconds()))
+    else:row['worked_seconds']=int(row['working_duration_seconds']) if row.get('working_duration_seconds') is not None else None
+    row['day_status']=day_status(row,day,today,now)
+    return row
+
 def daily_data(conn,actor,day,branch=None,q='',employee_id=None,include_inactive=False):
     if actor['role']=='EMPLOYEE':employee_id=actor['id']
     branch=check_scope(actor,branch)
@@ -38,6 +74,7 @@ def daily_data(conn,actor,day,branch=None,q='',employee_id=None,include_inactive
     shifts={p['employee_id']:p for p in conn.execute('SELECT * FROM attendance_shift_assignments WHERE active AND attendance_date=%s',(day,))}
     scheduling=ScheduleContext(conn,day,day)
     stamp=server_clock(conn);rows=[];zones={}
+    geo={r['id']:r for r in conn.execute('SELECT id,latitude,longitude,geofence_m FROM branches')}
     for id,p in roster.items():
         if p['branch_id'] not in zones:zones[p['branch_id']]=timezone_for(conn,p['branch_id'])
         off=scheduling.off(id,p['branch_id'],day)
@@ -56,22 +93,25 @@ def daily_data(conn,actor,day,branch=None,q='',employee_id=None,include_inactive
         else:row['state']='NO_ATTENDANCE'
         overlay(row,latest(conn,id,day))
         row['day_off']=off
-        rows.append(row)
+        rows.append(add_live_fields(row,geo,day,today,stamp))
     return sorted(rows,key=lambda x:(x['employee_name'].lower(),str(x['employee_id'])))
 
 def summary(rows):
     active=[r for r in rows if r['active']]
     counts={s:sum(r['state']==s for r in active) for s in ('FULL_DAY','HALF_DAY','LEAVE','ABSENT','NO_ATTENDANCE')}
-    return {'total_employees':len(active),'present':sum(r['state'] in ('OPEN','COMPLETED','FULL_DAY','HALF_DAY') for r in active),'late':sum(r['late_status']=='LATE' for r in active),'absent':counts['ABSENT'],'manual_full_day':counts['FULL_DAY'],'manual_half_day':counts['HALF_DAY'],'leave':counts['LEAVE'],'unclassified':counts['NO_ATTENDANCE']}
+    live={k:sum(r.get('day_status')==k for r in active) for k in ('PRESENT','WORKING','HALF_DAY','SHORT_DAY','ABSENT','ON_LEAVE','OFF','OFF_DAY_WORK','INCOMPLETE','NOT_PUNCHED_IN')}
+    live['OUT_OF_RANGE']=sum(bool(r.get('out_of_range')) for r in active)
+    return {'live':live,'total_employees':len(active),'present':sum(r['state'] in ('OPEN','COMPLETED','FULL_DAY','HALF_DAY') for r in active),'late':sum(r['late_status']=='LATE' for r in active),'absent':counts['ABSENT'],'manual_full_day':counts['FULL_DAY'],'manual_half_day':counts['HALF_DAY'],'leave':counts['LEAVE'],'unclassified':counts['NO_ATTENDANCE']}
 
 @router.get('/daily')
-def daily(day:date|None=None,branch_id:UUID|None=None,employee_id:UUID|None=None,q:str=Query('',max_length=150),include_inactive:bool=False,offset:int=Query(0,ge=0),limit:int=Query(50,ge=1,le=100),actor=Depends(admin)):
+def daily(day:date|None=None,branch_id:UUID|None=None,employee_id:UUID|None=None,q:str=Query('',max_length=150),include_inactive:bool=False,status:str=Query('',max_length=30),offset:int=Query(0,ge=0),limit:int=Query(50,ge=1,le=100),actor=Depends(admin)):
     with database() as conn:
         require_live_admin(conn,actor);branch_id=check_scope(actor,branch_id)
         day=day or server_clock(conn).astimezone(ZoneInfo(timezone_for(conn,branch_id))).date()
         rows=daily_data(conn,actor,day,branch_id,q,employee_id,include_inactive);by={}
         for r in rows:by.setdefault(str(r['branch_id']),[]).append(r)
-        return {'date':day,'summary':summary(rows),'branches':[{'branch_id':key,'branch_name':value[0]['branch_name'],'summary':summary(value)} for key,value in by.items()],'records':rows[offset:offset+limit],'has_more':offset+limit<len(rows),'definitions':'Current active roster; absence only with an assigned shift whose day has ended. Missing schedules remain unclassified.'}
+        shown=[r for r in rows if not status or (r.get('out_of_range') if status=='OUT_OF_RANGE' else r.get('day_status')==status)]
+        return {'date':day,'summary':summary(rows),'branches':[{'branch_id':key,'branch_name':value[0]['branch_name'],'summary':summary(value)} for key,value in by.items()],'records':shown[offset:offset+limit],'has_more':offset+limit<len(shown),'total':len(shown),'definitions':'Current active roster; absence only with an assigned shift whose day has ended. Missing schedules remain unclassified.'}
 
 @router.get('/calendar')
 def monthly(year:int=Query(ge=2000,le=2100),month:int=Query(ge=1,le=12),employee_id:UUID|None=None,actor=Depends(current_employee)):

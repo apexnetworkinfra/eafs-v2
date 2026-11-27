@@ -223,5 +223,5 @@ class ReportTests(unittest.TestCase):
             self.assertEqual(conn.execute('SELECT id,reviewed_at FROM report_reviews').fetchone(),review)
             self.assertEqual(conn.execute('SELECT id,sent_at FROM delivery_jobs').fetchone(),job)
             self.assertEqual(conn.execute('SELECT managed_version,status FROM delivery_jobs').fetchone(),(0,'SENT'))
-            self.assertEqual(conn.execute('SELECT max(version) FROM schema_migrations').fetchone()[0],18)
+            self.assertEqual(conn.execute('SELECT max(version) FROM schema_migrations').fetchone()[0],19)
         with patch.dict(os.environ,{'DATABASE_URL':url}):self.assertFalse(process_once())
