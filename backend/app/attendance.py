@@ -262,7 +262,7 @@ def punch_out(attendance_id: UUID,body: PunchOut,idempotency_key: UUID=Header(),
         unpaid_period(conn,person['id'],row['attendance_date'])
         stamp=conn.execute("SELECT clock_timestamp() AS t").fetchone()["t"];loc=body.location.model_dump()
         minimum=int(os.environ.get("PUNCH_OUT_MIN_SECONDS","300"))
-        if (stamp-row["punched_in_at"]).total_seconds()<minimum:
+        if minimum>0 and 0<=(stamp-row["punched_in_at"]).total_seconds()<minimum:
             fail(409,"PUNCH_OUT_TOO_SOON",f"Punch out is available {max(1,minimum//60)} minutes after punch in")
         conn.execute("UPDATE attendance SET punched_out_at=%s,out_lat=%s,out_lon=%s,out_location=%s WHERE id=%s",
             (stamp,loc["latitude"],loc["longitude"],Jsonb(loc),attendance_id))
