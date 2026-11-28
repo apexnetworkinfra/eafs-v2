@@ -56,7 +56,7 @@ class LiveAttendanceApi(unittest.TestCase):
         row = next(x for x in data['records'] if x['employee_id'] == self.person['id'])
         self.assertTrue(row['out_of_range'])
         self.assertGreater(row['distance_m'], 1000)
-        self.assertEqual(row['day_status'], 'WORKING')
+        self.assertIn(row['day_status'], ('WORKING', 'OFF_DAY_WORK'))  # OFF_DAY_WORK when the suite runs on a Sunday
         self.assertEqual(data['summary']['live']['OUT_OF_RANGE'], 1)
         only = self.client.get('/api/v1/attendance-management/daily', headers=self.headers(), params={'status': 'OUT_OF_RANGE'}).json()
         self.assertEqual([x['employee_id'] for x in only['records']], [self.person['id']])
