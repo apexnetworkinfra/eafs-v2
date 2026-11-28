@@ -50,7 +50,7 @@ class _BranchTransfersPageState extends State<BranchTransfersPage> {
         return RefreshIndicator(
           onRefresh: reload,
           child: ListView(padding: const EdgeInsets.all(EafsSpace.xxl), children: [
-            GwPageHeader(
+            GwHero(
               title: 'Branch Transfers',
               subtitle: 'Move an employee to another branch from a date. Past days stay with the old branch.',
               actions: [

@@ -47,6 +47,10 @@ def public(conn,row):
      'HOLIDAY_CHANGED':'The holiday calendar was updated.',
      'ANNOUNCEMENT':'New announcement.',
      'LEAVE_SUBMITTED':'A leave request needs your decision.',
+     'EXPENSE_SUBMITTED':'An expense claim needs your decision.',
+     'EXPENSE_APPROVED':'Your expense claim was approved.',
+     'EXPENSE_REJECTED':'Your expense claim was rejected.',
+     'EXPENSE_CANCELLED':'Your expense claim was cancelled.',
      'LEAVE_APPROVED':'Your leave request was approved.',
      'LEAVE_REJECTED':'Your leave request was rejected.',
      'LEAVE_CANCELLED':'Your leave request was cancelled.',
@@ -66,6 +70,12 @@ def public(conn,row):
         if r:
             word={'LEAVE_APPROVED':'approved','LEAVE_REJECTED':'rejected','LEAVE_CANCELLED':'cancelled'}.get(kind)
             message=describe(r,r['name']) if kind=='LEAVE_SUBMITTED' else f"Your leave of {describe(r)} was {word}."
+    elif kind.startswith('EXPENSE_'):
+        from .expenses import describe
+        r=conn.execute('SELECT c.claim_date,c.category,c.amount,e.name FROM expense_claims c JOIN employees e ON e.id=c.employee_id WHERE c.id=%s',(row['reference_id'],)).fetchone()
+        if r:
+            word={'EXPENSE_APPROVED':'approved: it will be paid with your salary','EXPENSE_REJECTED':'rejected','EXPENSE_CANCELLED':'cancelled'}.get(kind)
+            message=describe(r,r['name']) if kind=='EXPENSE_SUBMITTED' else f"Your claim of {describe(r)} was {word}."
     elif kind in ('BIRTHDAY_TODAY','BIRTHDAY_WISH'):
         p=conn.execute('SELECT name FROM employees WHERE id=%s',(row['reference_id'],)).fetchone()
         name=p['name'] if p else 'a colleague'

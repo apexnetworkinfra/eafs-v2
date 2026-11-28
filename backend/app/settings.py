@@ -11,6 +11,7 @@ from pathlib import Path
 from fastapi import APIRouter,Depends,HTTPException,Request,Response
 from fastapi.encoders import jsonable_encoder
 from psycopg.types.json import Jsonb
+from typing import Literal
 from pydantic import BaseModel,ConfigDict,Field
 from .db import database
 from .security import current_employee,audit
@@ -19,7 +20,9 @@ from .correction_policy import organization_today
 
 router=APIRouter(prefix='/api/v1/settings',tags=['settings'])
 DEFAULTS={'company':{'name':'','address':'','contact':''},
-          'attendance':{'punch_out_min_minutes':None,'default_geofence_m':150,'branch_transfers_enabled':False}}
+          'attendance':{'punch_out_min_minutes':None,'default_geofence_m':150,'branch_transfers_enabled':False},
+          'expenses':{'limits':{}},
+          'face':{'enabled':False,'strictness':'NORMAL'}}
 LEAVE_DEFAULT={'cl':Decimal(12),'sl':Decimal(6),'el':Decimal(12),'el_carry_max':Decimal(6),'from_year':None}
 LOGO_MAX=1024*1024
 
@@ -32,6 +35,11 @@ class Attendance(Model):
     punch_out_min_minutes:int=Field(ge=0,le=240)
     default_geofence_m:int=Field(ge=20,le=5000)
     branch_transfers_enabled:bool
+class ExpenseLimits(Model):
+    limits:dict[Literal['TRAVEL','FUEL','FOOD','LODGING','PARTS','OTHER'],Decimal|None]
+class Face(Model):
+    enabled:bool
+    strictness:Literal['RELAXED','NORMAL','STRICT']
 class Leave(Model):
     from_year:int=Field(ge=2000,le=2100)
     cl:Decimal=Field(ge=0,le=365)
@@ -84,7 +92,10 @@ def current(actor=Depends(current_employee)):
         logo=conn.execute('SELECT mime,updated_at FROM company_logo WHERE id=1').fetchone()
         policies=conn.execute('SELECT p.*,e.name AS created_by_name FROM leave_policies p JOIN employees e ON e.id=p.created_by ORDER BY from_year DESC,seq DESC LIMIT 20').fetchall()
         history=conn.execute('SELECT h.key,h.old_value,h.new_value,h.changed_at,e.name AS changed_by_name FROM app_settings_history h JOIN employees e ON e.id=h.changed_by ORDER BY seq DESC LIMIT 20').fetchall()
-        return jsonable_encoder({'company':get(conn,'company'),'attendance':get(conn,'attendance'),'leave':leave_policy(conn,year),'leave_next':leave_policy(conn,year+1),
+        from .face import MODELS
+        root=Path(os.environ.get('FACE_MODEL_DIR','/srv/models'))
+        face={**get(conn,'face'),'models_installed':all((root/f).is_file() for f,_ in MODELS.values())}
+        return jsonable_encoder({'company':get(conn,'company'),'attendance':get(conn,'attendance'),'expenses':get(conn,'expenses'),'face':face,'leave':leave_policy(conn,year),'leave_next':leave_policy(conn,year+1),
                 'leave_history':policies,'logo':{'present':bool(logo),**(logo or {})},'history':history,'year':year,
                 'env_punch_out_min_minutes':int(os.environ.get('PUNCH_OUT_MIN_SECONDS','300'))//60})
 
@@ -95,6 +106,16 @@ def company(body:Company,actor=Depends(current_employee)):
 @router.put('/attendance')
 def attendance(body:Attendance,actor=Depends(current_employee)):
     with database() as conn:manager(conn,actor);return save(conn,actor,'attendance',body.model_dump())
+
+@router.put('/expenses')
+def expenses(body:ExpenseLimits,actor=Depends(current_employee)):
+    for v in body.limits.values():
+        if v is not None and (v<=0 or v>1000000):raise HTTPException(422,'A monthly limit must be above ₹ 0, or empty for no limit.')
+    with database() as conn:manager(conn,actor);return save(conn,actor,'expenses',jsonable_encoder({'limits':{k:(str(v) if v is not None else None) for k,v in body.limits.items()}}))
+
+@router.put('/face')
+def face(body:Face,actor=Depends(current_employee)):
+    with database() as conn:manager(conn,actor);return save(conn,actor,'face',body.model_dump())
 
 @router.post('/leave',status_code=201)
 def leave(body:Leave,actor=Depends(current_employee)):

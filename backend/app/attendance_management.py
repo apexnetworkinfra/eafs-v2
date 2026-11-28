@@ -115,7 +115,10 @@ def daily_data(conn,actor,day,branch=None,q='',employee_id=None,include_inactive
     if ids:
         for o in conn.execute("SELECT attendance_id,bool_or(received_at-captured_at>interval '24 hours') AS review FROM attendance_offline WHERE attendance_id = ANY(%s) GROUP BY attendance_id",(ids,)):
             offline[o['attendance_id']]=o['review']
+    from .face import checks_for
+    faces=checks_for(conn,ids)
     for r in rows:
+        r['face']=faces.get(r.get('attendance_id'))
         r['in_place']=places.get((r.get('attendance_id'),'IN'));r['out_place']=places.get((r.get('attendance_id'),'OUT'))
         r['offline']=r.get('attendance_id') in offline;r['offline_review']=bool(offline.get(r.get('attendance_id')))
     return sorted(rows,key=lambda x:(x['employee_name'].lower(),str(x['employee_id'])))

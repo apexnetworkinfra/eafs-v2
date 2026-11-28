@@ -23,8 +23,11 @@ def payslip(row):
     snapshot=row['snapshot'];employee=snapshot['employee'];story.extend([p('Employee: '+employee['name']),p('Employee ID: '+str(employee.get('employee_code') or 'Not configured')),p('Branch: '+str(employee.get('branch_name') or employee.get('branch_id') or 'Not configured')),p('Payroll month: '+str(row['period'])[:7]),p('Paid: '+str(row['paid_at']))])
     def table(items,widths=(285,220)):
         t=Table([[p(k),p(v)] for k,v in items],colWidths=widths,repeatRows=1,hAlign='LEFT');t.setStyle(TableStyle([('VALIGN',(0,0),(-1,-1),'TOP'),('BACKGROUND',(0,0),(-1,0),colors.HexColor('#E7F4F4')),('LINEBELOW',(0,0),(-1,0),0.7,teal),('LEFTPADDING',(0,0),(-1,-1),8),('RIGHTPADDING',(0,0),(-1,-1),8),('TOPPADDING',(0,0),(-1,-1),5)]));story.append(t);story.append(Spacer(1,12))
-    table([('Salary breakdown','INR / count'),*[(k.replace('_',' ').title(),v) for k,v in snapshot['summary'].items()],('Calculated earnings',row['earnings']),('Net adjustments',row['adjustments']),('Final paid amount',row['final_amount'])])
-    unique_rates=sorted({(d['rate'],d['date']) for d in snapshot['days']});story.append(p('Daily rates and policy snapshots are listed by payroll date below. Holiday takes precedence over Weekly Off; approved Leave is unpaid.'))
+    table([('Salary breakdown','INR / count'),*[(k.replace('_',' ').title(),v) for k,v in snapshot['summary'].items()],('Calculated earnings',row['earnings']),*([('Expense reimbursement',snapshot['reimbursement_total'])] if snapshot.get('reimbursements') else []),('Net adjustments',row['adjustments']),('Final paid amount',row['final_amount'])])
+    if snapshot.get('reimbursements'):
+        names={'TRAVEL':'Travel','FUEL':'Fuel','FOOD':'Food','LODGING':'Lodging','PARTS':'Parts','OTHER':'Other'}
+        table([('Expense claim (approved)','INR'),*[(str(c['date'])+' — '+names.get(c['category'],c['category']),c['amount']) for c in snapshot['reimbursements']]])
+    unique_rates=sorted({(d['rate'],d['date']) for d in snapshot['days']});story.append(p('Daily rates and policy snapshots are listed by payroll date below. Holiday takes precedence over Weekly Off; approved CL/SL/EL is paid, LOP (Loss of Pay) is unpaid.'))
     table([('Adjustment / reason','Amount'),*[(a['kind']+' — '+a['reason'],a['amount']) for a in row.get('adjustment_history',[])]])
     entries=[('Date / state / daily rate','Payable hours / earnings / policy')]
     for day in snapshot['days']:

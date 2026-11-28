@@ -33,10 +33,13 @@ jobs:
             backend/requirements.txt
             backend/requirements-dev.txt
       - run: pip install -r requirements.txt -r requirements-dev.txt
+      - name: Face-match model files (checked by SHA-256)
+        run: python ops/fetch_models.py /tmp/face-models
       - name: Run tests against a throwaway PostgreSQL
         env:
           EAFS_TEST_DATABASE_URL: postgresql://eafs_test:eafs_test_only@localhost:5432/eafs_test
           PUNCH_OUT_MIN_SECONDS: "0"
+          FACE_MODEL_DIR: /tmp/face-models
         run: python -m unittest discover -s tests -v
 
   package:

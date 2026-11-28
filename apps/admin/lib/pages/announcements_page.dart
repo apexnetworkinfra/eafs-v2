@@ -84,7 +84,7 @@ class _AnnouncementsPageState extends State<AdminAnnouncementsPage> {
       builder: (context, rows, reload) => RefreshIndicator(
         onRefresh: reload,
         child: ListView(padding: const EdgeInsets.all(EafsSpace.xxl), children: [
-          GwPageHeader(
+          GwHero(
             title: 'Announcements',
             subtitle: 'News, policies and events. Everyone in scope gets a notification.',
             actions: [FilledButton.icon(onPressed: () => _create(reload), icon: const Icon(Icons.add), label: const Text('New announcement'))],

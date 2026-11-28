@@ -90,7 +90,7 @@ class _ReportsPageState extends State<ReportsPage> {
     final now = DateTime.now();
     final current = _month.year == now.year && _month.month == now.month;
     return ListView(padding: const EdgeInsets.all(EafsSpace.xxl), children: [
-      const GwPageHeader(title: 'Reports & Downloads', subtitle: 'Monthly registers as Excel files.'),
+      const GwHero(title: 'Reports & Downloads', subtitle: 'Monthly registers as Excel files.'),
       const SizedBox(height: EafsSpace.lg),
       Wrap(spacing: EafsSpace.md, runSpacing: EafsSpace.md, crossAxisAlignment: WrapCrossAlignment.center, children: [
         Row(mainAxisSize: MainAxisSize.min, children: [

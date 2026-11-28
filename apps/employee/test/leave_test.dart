@@ -19,4 +19,10 @@ void main() {
     expect(RegExp(r'^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$').hasMatch(a), isTrue);
     expect(newRequestKey(), isNot(a));
   });
+
+  test('expense amounts in rupees with Indian grouping', () {
+    expect(inr('612400'), '₹ 6,12,400');
+    expect(inr(450.5), '₹ 450.50');
+    expect(expenseCategories.keys, ['TRAVEL', 'FUEL', 'FOOD', 'LODGING', 'PARTS', 'OTHER']);
+  });
 }

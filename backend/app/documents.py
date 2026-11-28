@@ -338,6 +338,8 @@ def relieve(employee_id: UUID, body: Relieve, actor=Depends(current_employee)):
             created.append({**doc, 'title': GENERATED_TITLES[kind], 'download': f"/api/v2/documents/{doc['id']}/download"})
 
         conn.execute('UPDATE employees SET active=false WHERE id=%s', (employee_id,))
+        from .face import erase
+        erase(conn, employee_id, 'RELIEVED')  # DPDP: biometric data is deleted when the employee leaves
         conn.execute('UPDATE auth_sessions SET revoked_at=clock_timestamp() WHERE employee_id=%s AND revoked_at IS NULL',
                      (employee_id,))
         audit(conn, user['id'], 'EMPLOYEE_RELIEVED', exit_row['id'])

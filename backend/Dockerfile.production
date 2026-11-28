@@ -3,6 +3,9 @@ WORKDIR /srv
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt && groupadd --gid 10001 workforce && useradd --uid 10001 --gid workforce --create-home workforce
+# Face-match models (YuNet MIT, SFace Apache-2.0), checked against pinned SHA-256 values.
+COPY ops/fetch_models.py /tmp/fetch_models.py
+RUN python /tmp/fetch_models.py /srv/models && rm /tmp/fetch_models.py
 COPY app ./app
 COPY migrations ./migrations
 COPY ops ./ops

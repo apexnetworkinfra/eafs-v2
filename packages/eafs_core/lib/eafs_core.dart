@@ -18,3 +18,5 @@ export 'src/widgets/home_feed.dart';
 export 'src/push/push.dart';
 export 'src/ui/notifications_page.dart';
 export 'src/leave/leave.dart';
+export 'src/widgets/premium.dart';
+export 'src/expenses/expenses.dart';

@@ -84,7 +84,7 @@ class RuntimePrivilegeTests(unittest.TestCase):
             conn.execute(sql.SQL('SET LOCAL ROLE {}').format(sql.Identifier(owner)));conn.execute(sql.SQL('SET LOCAL search_path TO {},pg_catalog').format(sql.Identifier(schema)))
             apply_migrations(conn);grant_runtime(conn,schema,runtime)
             conn.execute('RESET ROLE');conn.execute(sql.SQL('SET LOCAL ROLE {}').format(sql.Identifier(runtime)))
-            self.assertEqual([r['version'] for r in conn.execute('SELECT version FROM schema_migrations ORDER BY version')],list(range(1,27)))
+            self.assertEqual([r['version'] for r in conn.execute('SELECT version FROM schema_migrations ORDER BY version')],list(range(1,28)))
             manager=conn.execute("INSERT INTO employees(name,email,password_hash,role) VALUES('Test Manager','manager@example.test','isolated-test-hash','MANAGER') RETURNING id").fetchone()['id']
             conn.execute("INSERT INTO login_attempts(key_hash) VALUES('isolated-client')")
             person=conn.execute("INSERT INTO employees(name,email,password_hash,role,active) VALUES('Archived Test','employee@example.test','isolated-test-hash','EMPLOYEE',false) RETURNING id").fetchone()['id']

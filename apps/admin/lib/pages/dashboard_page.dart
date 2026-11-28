@@ -38,7 +38,24 @@ class DashboardPage extends StatelessWidget {
         // Branch overview is optional.
       }
     }
-    return _DashData(summary, joining, branches);
+    // Waiting for a decision (each count is optional).
+    final waiting = <String, int>{};
+    Future<void> count(String key, String path, {String field = 'pending_count'}) async {
+      try {
+        final r = await api.get(path, query: {'status': 'PENDING', 'limit': field == 'records' ? '100' : '1'}) as Map;
+        waiting[key] = field == 'records' ? (r['records'] as List).length : (r[field] as num).toInt();
+      } catch (_) {}
+    }
+    await Future.wait([
+      count('leave', '/api/v1/leave/requests'),
+      count('corrections', '/api/v1/corrections', field: 'records'),
+      count('expenses', '/api/v1/expenses'),
+    ]);
+    try {
+      final d = await api.get('/api/v1/attendance-management/daily', query: {'limit': '100'}) as Map;
+      waiting['face'] = (d['records'] as List).where((r) => r is Map && r['face'] is Map && r['face']['result'] != 'MATCH' && r['face']['reviewed_at'] == null).length;
+    } catch (_) {}
+    return _DashData(summary, joining, branches, waiting);
   }
 
   @override
@@ -80,12 +97,23 @@ class DashboardPage extends StatelessWidget {
             final twoCol = box.maxWidth >= 980;
             final overview = _AttendanceChart(series: series);
             final latest = _LatestPunches(records: records, onAll: () => open('Live Attendance'));
-            final joiningCard = _JoiningList(rows: data.joining, onAll: () => open('New Joining'));
+            final joiningCard = Column(children: [
+              _Waiting(counts: data.waiting, open: open),
+              const SizedBox(height: 16),
+              _JoiningList(rows: data.joining, onAll: () => open('New Joining')),
+            ]);
             return ListView(padding: EdgeInsets.all(pad), children: [
-              GwPageHeader(
+              GwHero(
+                eyebrow: '${fmtDay(DateTime.now())} · ${user.roleLabel}',
                 title: '${greeting(DateTime.now())}, ${user.name.split(' ').first}',
-                subtitle: '${fmtDay(DateTime.now())} · ${user.roleLabel}',
+                subtitle: total == 0 ? 'No employees yet' : '$present of $total at work today',
+                stats: [
+                  GwHeroStat('${n('late')}', 'late', tone: GwTone.warning),
+                  GwHeroStat('${n('absent')}', 'absent', tone: GwTone.danger),
+                  GwHeroStat('${n('leave')}', 'on leave', tone: GwTone.info),
+                ],
                 actions: [
+                  OutlinedButton.icon(onPressed: () => open('Live Attendance'), icon: const Icon(Icons.monitor_heart_outlined, size: 18), label: const Text('Live attendance')),
                   OutlinedButton.icon(onPressed: reload, icon: const Icon(Icons.refresh, size: 18), label: const Text('Refresh')),
                   FilledButton.icon(
                     onPressed: () => open('New Joining'),
@@ -138,10 +166,47 @@ class DashboardPage extends StatelessWidget {
 }
 
 class _DashData {
-  _DashData(this.summary, this.joining, this.branches);
+  _DashData(this.summary, this.joining, this.branches, this.waiting);
   final Map<String, dynamic> summary;
   final List<Map<String, dynamic>> joining;
   final List<Map<String, dynamic>> branches;
+  final Map<String, int> waiting;
+}
+
+/// "Waiting for you": decisions pending in each module.
+class _Waiting extends StatelessWidget {
+  const _Waiting({required this.counts, required this.open});
+  final Map<String, int> counts;
+  final void Function(String) open;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.gw;
+    final items = [
+      ('leave', 'Leave requests', Icons.event_note_outlined, GwTone.brand, 'Corrections & Leave'),
+      ('corrections', 'Attendance corrections', Icons.history_outlined, GwTone.warning, 'Corrections & Leave'),
+      ('expenses', 'Expense claims', Icons.receipt_long_outlined, GwTone.success, 'Expense Claims'),
+      ('face', 'Face checks to review', Icons.face_retouching_natural_outlined, GwTone.danger, 'Live Attendance'),
+    ];
+    return GwSection(
+      title: 'Waiting for you',
+      padding: const EdgeInsets.fromLTRB(20, 20, 20, 8),
+      child: Column(children: [
+        for (final i in items)
+          ListTile(
+            contentPadding: EdgeInsets.zero,
+            minTileHeight: kEafsMinTouch,
+            leading: GwIconTile(i.$3, tone: i.$4, size: 34),
+            title: Text(i.$2, style: const TextStyle(fontWeight: FontWeight.w600)),
+            trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+              (counts[i.$1] ?? 0) > 0 ? GwPill('${counts[i.$1]}', tone: GwTone.danger) : Text('0', style: TextStyle(color: c.muted)),
+              Icon(Icons.chevron_right, color: c.muted),
+            ]),
+            onTap: () => open(i.$5),
+          ),
+      ]),
+    );
+  }
 }
 
 class _Metric extends StatelessWidget {

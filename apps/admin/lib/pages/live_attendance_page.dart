@@ -123,13 +123,14 @@ class _LiveAttendancePageState extends State<LiveAttendancePage> {
     _debounce = Timer(const Duration(milliseconds: 400), _load);
   }
 
-  void _open(Map<String, dynamic> r) {
-    showModalBottomSheet(
+  Future<void> _open(Map<String, dynamic> r) async {
+    final changed = await showModalBottomSheet<bool>(
       context: context,
       isScrollControlled: true,
       showDragHandle: true,
       builder: (_) => _Detail(session: widget.session, row: r),
     );
+    if (changed == true) _load(quiet: true);
   }
 
   @override
@@ -157,9 +158,16 @@ class _LiveAttendancePageState extends State<LiveAttendancePage> {
       return RefreshIndicator(
         onRefresh: _load,
         child: ListView(padding: EdgeInsets.all(pad), children: [
-          GwPageHeader(
-            title: 'Live Attendance',
-            subtitle: '${_isToday ? 'Today, ' : ''}${fmtDay(_day)} · full day 8 h · half day 4.5 h',
+          GwHero(
+            eyebrow: 'Live Attendance',
+            title: '${_isToday ? 'Today, ' : ''}${fmtDay(_day)}',
+            subtitle: 'Full day 8 h · half day 4.5 h',
+            stats: [
+              GwHeroStat('${n('PRESENT') + n('WORKING')}', 'at work', tone: GwTone.success),
+              GwHeroStat('${n('ABSENT')}', 'absent', tone: GwTone.danger),
+              GwHeroStat('${n('ON_LEAVE')}', 'on leave', tone: GwTone.info),
+              GwHeroStat('${rows.where(needsFaceReview).length}', 'face checks to review', tone: GwTone.warning),
+            ],
             actions: [
               OutlinedButton.icon(onPressed: _pickDay, icon: const Icon(Icons.calendar_today_outlined, size: 18), label: Text(fmtDate(_iso(_day)))),
               OutlinedButton.icon(onPressed: _load, icon: const Icon(Icons.refresh, size: 18), label: const Text('Refresh')),
@@ -263,11 +271,28 @@ String _location(Map<String, dynamic> r) {
   return dist.isEmpty ? 'Location logged' : 'At office · $dist';
 }
 
+/// Face check on punch-in (review flag only; it never blocks a punch).
+GwPill? facePill(Map<String, dynamic> r) {
+  final f = r['face'];
+  if (f is! Map) return null;
+  if (f['reviewed_at'] != null) return const GwPill('Face reviewed', tone: GwTone.neutral);
+  return switch ('${f['result']}') {
+    'MATCH' => const GwPill('Face OK', tone: GwTone.success),
+    'NO_FACE' => const GwPill('No face — review', tone: GwTone.warning),
+    _ => const GwPill('Face mismatch — review', tone: GwTone.danger),
+  };
+}
+
+bool needsFaceReview(Map<String, dynamic> r) => r['face'] is Map && r['face']['result'] != 'MATCH' && r['face']['reviewed_at'] == null;
+
 Widget _pill(Map<String, dynamic> r) {
   final s = liveStatuses['${r['day_status']}'] ?? ('${r['day_status'] ?? '—'}', GwTone.neutral);
-  final pill = GwPill(s.$1, tone: s.$2);
-  if (r['offline_review'] != true) return pill;
-  return Wrap(spacing: 4, runSpacing: 4, children: [pill, const GwPill('Review', tone: GwTone.warning)]);
+  final face = facePill(r);
+  return Wrap(spacing: 4, runSpacing: 4, children: [
+    GwPill(s.$1, tone: s.$2),
+    if (r['offline_review'] == true) const GwPill('Review', tone: GwTone.warning),
+    if (face != null) face,
+  ]);
 }
 
 class _CountCard extends StatelessWidget {
@@ -459,6 +484,37 @@ class _Detail extends StatelessWidget {
                 : 'Saved on the phone without internet and sent later. Punch time is the phone time.'),
           if (r['in_lat'] != null) InfoRow('Coordinates', '${r['in_lat']}, ${r['in_lon']}'),
           if (r['corrected'] == true || r['correction'] != null) InfoRow('Correction', 'Approved correction applied'),
+          if (r['face'] is Map) ...[
+            InfoRow('Face check', switch ('${r['face']['result']}') {
+              'MATCH' => 'Face OK (score ${(toNum(r['face']['score']) * 100).round()})',
+              'NO_FACE' => 'No face found in the selfie',
+              _ => 'Face mismatch (score ${(toNum(r['face']['score']) * 100).round()})',
+            }),
+            if (r['face']['reviewed_at'] != null)
+              InfoRow('Reviewed', '${fmtDate(r['face']['reviewed_at'])}${'${r['face']['review_note'] ?? ''}'.isEmpty ? '' : ' · ${r['face']['review_note']}'}')
+            else if (needsFaceReview(r))
+              Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: FilledButton.tonalIcon(
+                  style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(kEafsMinTouch)),
+                  onPressed: () async {
+                    final note = await askNote(context, title: 'Mark face check reviewed?', action: 'Mark reviewed', hint: 'What did you check? (optional)');
+                    if (note == null) return;
+                    try {
+                      await session.api.post('/api/v1/face/checks/$id/review', {'note': note});
+                      if (context.mounted) {
+                        Navigator.of(context).pop(true);
+                        showMessage(context, 'Face check marked reviewed');
+                      }
+                    } catch (e) {
+                      if (context.mounted) showMessage(context, e, error: true);
+                    }
+                  },
+                  icon: const Icon(Icons.verified_user_outlined),
+                  label: const Text('Mark reviewed'),
+                ),
+              ),
+          ],
           const SizedBox(height: 12),
           if (r['in_lat'] != null)
             OutlinedButton.icon(

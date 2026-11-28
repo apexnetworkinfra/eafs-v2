@@ -9,6 +9,7 @@ import 'pages/coming_soon_page.dart';
 import 'pages/corrections_leave_page.dart';
 import 'pages/dashboard_page.dart';
 import 'pages/employees_page.dart';
+import 'pages/expense_claims_page.dart';
 import 'pages/hr_accounts_page.dart';
 import 'pages/joining_page.dart';
 import 'pages/live_attendance_page.dart';
@@ -35,6 +36,7 @@ const adminModules = <AdminModule>[
   AdminModule('New Joining', Icons.person_add_alt_outlined, 'People'),
   AdminModule('Shifts', Icons.schedule_outlined, 'People'),
   AdminModule('Corrections & Leave', Icons.event_available_outlined, 'People'),
+  AdminModule('Expense Claims', Icons.receipt_long_outlined, 'People'),
   AdminModule('Holidays', Icons.beach_access_outlined, 'People'),
   AdminModule('Service Reports', Icons.description_outlined, 'Operations'),
   AdminModule('Branches', Icons.apartment_outlined, 'Operations', managerOnly: true),
@@ -73,12 +75,14 @@ class _AdminShellState extends State<AdminShell> {
     super.initState();
     GwPush.start(widget.session, app: 'ADMIN');
     leaveChanged.addListener(_refreshPending);
+    expensesChanged.addListener(_refreshPending);
     _refreshPending();
   }
 
   @override
   void dispose() {
     leaveChanged.removeListener(_refreshPending);
+    expensesChanged.removeListener(_refreshPending);
     super.dispose();
   }
 
@@ -87,6 +91,9 @@ class _AdminShellState extends State<AdminShell> {
     var total = 0;
     try {
       total += ((await api.get('/api/v1/leave/requests', query: {'status': 'PENDING', 'limit': '1'}) as Map)['pending_count'] as num).toInt();
+    } catch (_) {}
+    try {
+      total += ((await api.get('/api/v1/expenses', query: {'status': 'PENDING', 'limit': '1'}) as Map)['pending_count'] as num).toInt();
     } catch (_) {}
     try {
       total += ((await api.get('/api/v1/corrections', query: {'status': 'PENDING', 'limit': '100'}) as Map)['records'] as List).length;
@@ -118,6 +125,7 @@ class _AdminShellState extends State<AdminShell> {
       'Service Reports' => ServiceReportsPage(session: s),
       'Corrections & Leave' => CorrectionsLeavePage(session: s, onChanged: _refreshPending),
       'Salary' => SalaryPage(session: s),
+      'Expense Claims' => ExpenseClaimsPage(session: s, onChanged: _refreshPending),
       'Reports & Downloads' => ReportsPage(session: s),
       'Branch Transfers' => BranchTransfersPage(session: s, openSettings: () => _open('Settings')),
       _ => ComingSoonPage(module: module.label, icon: module.icon),
