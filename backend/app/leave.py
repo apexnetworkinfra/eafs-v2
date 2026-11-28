@@ -23,9 +23,7 @@ from .correction_policy import organization_today,unpaid_period
 
 router=APIRouter(prefix='/api/v1/leave',tags=['leave'])
 KINDS=('CL','SL','EL')
-ENTITLEMENT={'CL':Decimal(12),'SL':Decimal(6),'EL':Decimal(12)}
 NAMES={'CL':'Casual leave','SL':'Sick leave','EL':'Earned leave','LOP':'Loss of pay'}
-EL_CARRY_MAX=Decimal(6)
 LEAVE_START_YEAR=2026  # first year with leave records: nothing is carried into it
 SL_BACKDATE_DAYS=7
 MAX_SPAN_DAYS=62
@@ -84,8 +82,10 @@ def balances(conn,employee,year,exclude=None,draft=None):
     A draft (a request not saved yet) counts as pending. EL carry = min(6, last year's available)."""
     rows=conn.execute("SELECT * FROM leave_requests WHERE employee_id=%s AND status IN ('PENDING','APPROVED') AND start_date<=%s AND end_date>=%s",(employee,date(year,12,31),date(year,1,1))).fetchall()
     if draft and draft['start_date']<=date(year,12,31) and draft['end_date']>=date(year,1,1):rows=[*rows,{**draft,'id':'draft','status':draft.get('status','PENDING')}]
+    from .settings import leave_policy
+    policy=leave_policy(conn,year);ENTITLEMENT={'CL':Decimal(policy['cl']),'SL':Decimal(policy['sl']),'EL':Decimal(policy['el'])}
     carry=Decimal(0)
-    if year>LEAVE_START_YEAR:carry=min(EL_CARRY_MAX,max(Decimal(0),balances(conn,employee,year-1,exclude,draft)['EL']['available']))
+    if year>LEAVE_START_YEAR:carry=min(Decimal(policy['el_carry_max']),max(Decimal(0),balances(conn,employee,year-1,exclude,draft)['EL']['available']))
     adjusted={r['kind']:r['days'] for r in conn.execute('SELECT kind,sum(days) AS days FROM leave_adjustments WHERE employee_id=%s AND year=%s GROUP BY kind',(employee,year))}
     out={};cache={}
     for kind in KINDS:

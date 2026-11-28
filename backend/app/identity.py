@@ -139,7 +139,7 @@ def update_employee(employee_id: UUID, body: EmployeeUpdate, actor=Depends(admin
             branch=body.branch_id if 'branch_id' in body.model_fields_set else existing['branch_id']
             if body.role!='MANAGER':require_branch(conn,branch)
             if existing['branch_id'] is not None and branch!=existing['branch_id']:
-                raise HTTPException(409,'Branch transfers are not available in Module 1')
+                raise HTTPException(409,'Use Branch Transfers to move an employee to another branch (history is kept).')
             if actor['role']=='LOCATION_ADMIN' and branch!=actor['branch_id']:raise HTTPException(403,'Branch access denied')
             row=conn.execute(f"""UPDATE employees SET name=%s,email=%s,role=%s,active=%s,
               password_hash=COALESCE(%s,password_hash),branch_id=%s,home_branch=CASE WHEN %s THEN %s ELSE home_branch END WHERE id=%s RETURNING {PUBLIC}""",

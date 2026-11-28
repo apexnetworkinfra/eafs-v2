@@ -1,19 +1,28 @@
 """Same legacy delivery processor with a non-sensitive health heartbeat.
-Also pushes new notifications to phones every 15 seconds (this worker has internet access)."""
+Also pushes new notifications to phones every 15 seconds (this worker has internet access)
+and applies branch transfers whose effective date has come (every minute)."""
 import time,logging
 from pathlib import Path
 import psycopg
 from app.delivery import process_once
 from app.push import push_once
+from app.transfers import apply_due_now
 logging.basicConfig(level=logging.INFO,format='%(asctime)s %(message)s')
 if __name__=='__main__':
     last_push=0.0
+    last_transfer=0.0
     while True:
         try:
             worked=process_once()
             Path('/tmp/delivery-heartbeat').touch()
         except psycopg.Error:
             worked=False;logging.error('Delivery database unavailable; no private exception details logged')
+        if time.time()-last_transfer>=60:
+            last_transfer=time.time()
+            try:
+                moved=apply_due_now()
+                if moved:logging.info('Applied %s branch transfers',moved)
+            except Exception:logging.error('Branch transfer pass failed; will retry')
         if time.time()-last_push>=15:
             last_push=time.time()
             try:

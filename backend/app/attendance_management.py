@@ -22,6 +22,7 @@ def check_scope(actor,branch):
         return actor['branch_id']
     return branch
 
+DEFAULT_RADIUS=150  # branches always store their own radius; this only covers rows without one
 FULL_DAY_SECONDS=8*3600   # locked rule: 8 h worked = full day (no fixed office hours)
 HALF_DAY_SECONDS=int(4.5*3600)
 
@@ -54,7 +55,7 @@ def add_live_fields(row,geo,day,today,now,rules=None):
     if row.get('in_lat') is not None and b.get('latitude') is not None:
         row['distance_m']=distance_m(row['in_lat'],row['in_lon'],b['latitude'],b['longitude'])
         # Only Office staff are checked against the office radius; Field and Off are never "out of range".
-        row['out_of_range']=rule=='OFFICE' and row['distance_m']>(b.get('geofence_m') or 150)
+        row['out_of_range']=rule=='OFFICE' and row['distance_m']>(b.get('geofence_m') or DEFAULT_RADIUS)
     if row.get('state')=='OPEN' and row.get('punched_in_at') is not None and day>=today:
         row['worked_seconds']=max(0,int((now-row['punched_in_at']).total_seconds()))
     else:row['worked_seconds']=int(row['working_duration_seconds']) if row.get('working_duration_seconds') is not None else None

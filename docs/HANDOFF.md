@@ -1,7 +1,8 @@
 # Handoff: Grazetech Workforce
 
-Steps 1–5 and the Premium v2 phone design are on `main`. Step 6 (leave & corrections) is on
-branch `step6-leave-corrections`. Engineering rules: see `/CLAUDE.md`.
+Steps 1–5 and the Premium v2 phone design are on `main`. Step 6 (leave & corrections) is PR #10
+(`step6-leave-corrections`); Step 7 (settings, salary, reports, branch transfers) builds on it in
+`step7-admin-modules`, migration 026. Engineering rules: see `/CLAUDE.md`.
 
 ## Step 6: leave rules (as built, owner answers 28 Nov 2026)
 - Entitlement per calendar year: CL 12, SL 6, EL 12.
@@ -51,6 +52,31 @@ Corrections reuse `/api/v1/corrections` unchanged.
 ## Owner answers
 All nine Step 6 questions are answered; the rules above follow them.
 
+## Step 7: admin modules (as built)
+- **Settings (Manager only)**, stored in the database (`app_settings`, every save logged in
+  `app_settings_history` + audit):
+  - company name / address / contact line and logo (`company_logo`, PNG/JPEG ≤ 1 MB) used by all
+    PDFs. Empty values fall back to the old environment values, then the Grazetech defaults.
+  - leave numbers (`leave_policies`): CL / SL / EL per year and EL carry-forward max, from a year
+    onwards (this year or later; past years keep their numbers). Default 12 / 6 / 12, carry 6.
+  - attendance: punch-out minimum minutes (overrides the old `PUNCH_OUT_MIN_SECONDS` once saved),
+    default office radius (used when a branch location is saved without a radius), and branch
+    transfers on/off. The compose flag `BRANCH_TRANSFERS_ENABLED` is no longer read.
+- **Salary (Manager only)**: the existing payroll engine (`payroll*.py`). The screen runs a month,
+  sorts rows into Needs attention / Ready / Approved / Paid, approves and marks Paid in bulk (with an
+  optional payment reference stored on the period lock), and opens a review page (day by day,
+  issues, set daily rate, adjustments, reopen, payslip PDF). `GET /api/v1/payroll?summary=true`
+  returns the light rows.
+- **Reports & Downloads**: `GET /api/v1/registers/{attendance|leave|late-absent|branch-summary}.xlsx
+  ?month=YYYY-MM[&branch_id=]`. HR/Admin always gets their own branch. Plus the existing
+  service-report ZIP.
+- **Branch Transfers (Manager only, setting must be on)**: `branch_transfers` keeps history
+  (append-only; a scheduled transfer can be cancelled). Effective today = applied at once; later
+  dates are applied by the delivery worker (`ops/delivery.py`, every minute) and when the list is
+  opened. `correction_policy.branch_on` reads the history, so past days, payroll and leave stay with
+  the old branch. Employees only (not HR/Admin accounts). Editing the branch on the employee form
+  stays blocked.
+
 ## After merge (VPS)
 `sudo eafs-update self && sudo eafs-update web && sudo eafs-update backend`
-(migration 025 runs on backend update).
+(migrations 025 and 026 run on backend update).

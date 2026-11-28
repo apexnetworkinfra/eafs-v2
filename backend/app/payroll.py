@@ -40,6 +40,7 @@ class Command(Input):
     operation_key:UUID
     revision:int=Field(ge=1)
     confirm_payment:bool=False
+    payment_reference:str=Field(default='',max_length=100)  # bank / UPI reference when marking Paid
 class Adjustment(Command):
     amount:Decimal=Field(gt=0,le=1000000,decimal_places=2)
     kind:str=Field(pattern='^(ADDITION|DEDUCTION)$')
@@ -52,6 +53,7 @@ class Bulk(Input):
     items:list[BulkItem]=Field(min_length=1,max_length=100)
     action:str=Field(pattern='^(approve|paid)$')
     confirm_payment:bool=False
+    payment_reference:str=Field(default='',max_length=100)
 
 @router.get('/policy')
 def policies(actor=Depends(manager)):
@@ -102,11 +104,24 @@ def generate(body:Generate,actor=Depends(manager)):
             if snapshot['joining_date'] and date.fromisoformat(snapshot['joining_date'])>month_end(body.period):continue
             row=conn.execute('INSERT INTO payrolls(employee_id,period,snapshot,source_hash,earnings,final_amount,created_by) VALUES(%s,%s,%s,%s,%s,%s,%s) RETURNING *',(employee,body.period,Jsonb(snapshot),digest(snapshot),snapshot['earnings'],snapshot['earnings'],actor['id'])).fetchone();audit(conn,actor,'GENERATED',{},row['id']);results.append(row)
     return encode(results)
+def light(row,ref):
+    """One salary-run row for the review table (no day-by-day list)."""
+    snap=row['snapshot'] or {};summary=snap.get('summary') or {};emp=snap.get('employee') or {}
+    return {'id':row['id'],'employee_id':row['employee_id'],'name':emp.get('name'),'employee_code':emp.get('employee_code'),'branch_name':emp.get('branch_name'),
+        'status':row['status'],'revision':row['revision'],'earnings':row['earnings'],'adjustments':row['adjustments'],'final_amount':row['final_amount'],
+        'full_days':summary.get('full_days',0),'half_days':summary.get('half_days',0),'paid_leave_days':summary.get('paid_leave_days','0'),'lop_days':summary.get('lop_days','0'),
+        'late_days':summary.get('late_days',0),'payable_hours':summary.get('payable_hours'),'issues':snap.get('issues') or [],'paid_at':row.get('paid_at'),'payment_reference':ref}
+
 @router.get('')
-def listing(period:date,branch_id:UUID|None=None,q:str=Query('',max_length=150),actor=Depends(manager)):
+def listing(period:date,branch_id:UUID|None=None,q:str=Query('',max_length=150),summary:bool=False,actor=Depends(manager)):
     with database() as conn:
         guard(conn,actor)
-        return encode(conn.execute("SELECT * FROM payrolls WHERE period=%s AND (%s::uuid IS NULL OR snapshot->'employee'->>'branch_id'=%s OR EXISTS(SELECT 1 FROM jsonb_array_elements(snapshot->'days') d WHERE d->>'branch_id'=%s)) AND (strpos(lower(snapshot->'employee'->>'name'),lower(%s))>0 OR strpos(lower(COALESCE(snapshot->'employee'->>'employee_code','')),lower(%s))>0) ORDER BY snapshot->'employee'->>'name',id",(period,branch_id,str(branch_id),str(branch_id),q,q)).fetchall())
+        rows=conn.execute("SELECT * FROM payrolls WHERE period=%s AND (%s::uuid IS NULL OR snapshot->'employee'->>'branch_id'=%s OR EXISTS(SELECT 1 FROM jsonb_array_elements(snapshot->'days') d WHERE d->>'branch_id'=%s)) AND (strpos(lower(snapshot->'employee'->>'name'),lower(%s))>0 OR strpos(lower(COALESCE(snapshot->'employee'->>'employee_code','')),lower(%s))>0) ORDER BY snapshot->'employee'->>'name',id",(period,branch_id,str(branch_id),str(branch_id),q,q)).fetchall()
+        if not summary:return encode(rows)
+        refs={r['employee_id']:r['payment_reference'] for r in conn.execute('SELECT employee_id,payment_reference FROM payroll_period_locks WHERE period=%s',(period,))}
+        items=[light(r,refs.get(r['employee_id'])) for r in rows]
+        return encode({'period':period,'records':items,'totals':{'employees':len(items),'amount':sum((r['final_amount'] or 0 for r in rows),Decimal(0)),
+            'attention':sum(1 for i in items if i['status']=='DRAFT' and (i['issues'] or i['final_amount'] is None)),'paid':sum(1 for i in items if i['status']=='PAID')}})
 @router.get('/my-payslips')
 def own(actor=Depends(current_employee)):
     if actor['role']!='EMPLOYEE':raise HTTPException(403,'Employee payslips only')
@@ -144,7 +159,7 @@ def execute(id,action,body,actor):
                 from .payroll_pdf import payslip
                 content=payslip(frozen)
                 conn.execute('INSERT INTO payroll_payslips(payroll_id,content,sha256,snapshot) VALUES(%s,%s,%s,%s)',(id,content,hashlib.sha256(content).hexdigest(),Jsonb(frozen)))
-                conn.execute('INSERT INTO payroll_period_locks(employee_id,period,paid_at,paid_by) VALUES(%s,%s,%s,%s) ON CONFLICT(employee_id,period) DO UPDATE SET paid_at=excluded.paid_at,paid_by=excluded.paid_by',(row['employee_id'],row['period'],stamp,actor['id']))
+                conn.execute('INSERT INTO payroll_period_locks(employee_id,period,paid_at,paid_by,payment_reference) VALUES(%s,%s,%s,%s,%s) ON CONFLICT(employee_id,period) DO UPDATE SET paid_at=excluded.paid_at,paid_by=excluded.paid_by,payment_reference=excluded.payment_reference',(row['employee_id'],row['period'],stamp,actor['id'],body.payment_reference.strip() or None))
                 result=conn.execute("UPDATE payrolls SET status='PAID',paid_at=%s,paid_by=%s,revision=revision+1,updated_at=%s WHERE id=%s RETURNING *",(stamp,actor['id'],stamp,id)).fetchone();conn.execute('INSERT INTO payroll_notifications(payroll_id,employee_id) VALUES(%s,%s)',(id,row['employee_id']))
         else:raise HTTPException(404,'Unsupported action')
         audit(conn,actor,action.upper(),{'revision':result['revision']},id);response=encode(result);conn.execute('INSERT INTO payroll_commands(actor_id,operation_key,request_hash,response) VALUES(%s,%s,%s,%s)',(actor['id'],body.operation_key,request_hash,Jsonb(response)));return response
@@ -154,7 +169,7 @@ def bulk(body:Bulk,actor=Depends(manager)):
     results=[]
     for item in body.items:
         try:
-            command=Command(operation_key=uuid5(body.operation_key,str(item.id)+':'+body.action),revision=item.revision,confirm_payment=body.confirm_payment);row=execute(item.id,body.action,command,actor);results.append({'id':str(item.id),'status':'SUCCESS','payroll':row})
+            command=Command(operation_key=uuid5(body.operation_key,str(item.id)+':'+body.action),revision=item.revision,confirm_payment=body.confirm_payment,payment_reference=body.payment_reference);row=execute(item.id,body.action,command,actor);results.append({'id':str(item.id),'status':'SUCCESS','payroll':row})
         except HTTPException as ex:results.append({'id':str(item.id),'status':'REJECTED','detail':ex.detail})
         except psycopg.Error:results.append({'id':str(item.id),'status':'UNCONFIRMED','detail':'Database outcome unconfirmed; retry with the same operation key before taking further action'})
     return {'results':results}
@@ -179,7 +194,7 @@ def download(id:UUID,actor=Depends(current_employee)):
 
 @router.get('/exports/monthly.pdf')
 def export(period:date,branch_id:UUID|None=None,q:str=Query('',max_length=150),actor=Depends(manager)):
-    rows=listing(period,branch_id,q,actor)
+    rows=listing(period,branch_id,q,False,actor)
     from .payroll_pdf import payroll_report
     content=payroll_report(rows,period)
     return Response(content,media_type='application/pdf',headers={'Content-Disposition':f'attachment; filename="payroll-{period:%Y-%m}.pdf"'})

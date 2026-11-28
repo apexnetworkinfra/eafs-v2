@@ -2,6 +2,7 @@ import 'package:eafs_core/eafs_core.dart';
 import 'package:flutter/material.dart';
 
 import 'pages/announcements_page.dart';
+import 'pages/branch_transfers_page.dart';
 import 'pages/branches_page.dart';
 import 'pages/holidays_page.dart';
 import 'pages/coming_soon_page.dart';
@@ -12,6 +13,8 @@ import 'pages/hr_accounts_page.dart';
 import 'pages/joining_page.dart';
 import 'pages/live_attendance_page.dart';
 import 'pages/phone_home_page.dart';
+import 'pages/reports_page.dart';
+import 'pages/salary_page.dart';
 import 'pages/service_reports_page.dart';
 import 'pages/settings_page.dart';
 
@@ -114,6 +117,9 @@ class _AdminShellState extends State<AdminShell> {
       'Settings' => SettingsPage(session: s),
       'Service Reports' => ServiceReportsPage(session: s),
       'Corrections & Leave' => CorrectionsLeavePage(session: s, onChanged: _refreshPending),
+      'Salary' => SalaryPage(session: s),
+      'Reports & Downloads' => ReportsPage(session: s),
+      'Branch Transfers' => BranchTransfersPage(session: s, openSettings: () => _open('Settings')),
       _ => ComingSoonPage(module: module.label, icon: module.icon),
     };
   }
