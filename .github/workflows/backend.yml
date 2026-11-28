@@ -32,6 +32,11 @@ jobs:
           cache-dependency-path: |
             backend/requirements.txt
             backend/requirements-dev.txt
+      - name: Production image check (only production requirements, like the VPS image)
+        run: |
+          python -m venv /tmp/prod
+          /tmp/prod/bin/pip install -q -r requirements.txt
+          /tmp/prod/bin/python -c "import app.main, ops.delivery, ops.reminders, ops.entrypoint, ops.health; print('production imports OK')"
       - run: pip install -r requirements.txt -r requirements-dev.txt
       - name: Face-match model files (checked by SHA-256)
         run: python ops/fetch_models.py /tmp/face-models
