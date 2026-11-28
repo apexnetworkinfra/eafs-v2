@@ -7,12 +7,13 @@ import 'package:flutter/material.dart';
 /// theme-aware yet. New code reads [GwColors] through `context.gw`, which
 /// switches between light and dark.
 abstract final class EafsColors {
-  static const primary = Color(0xFF0B4F8A); // royal blue: main buttons, active navigation
-  static const primaryDark = Color(0xFF073B68);
-  static const primarySoft = Color(0xFFE7EFF8);
-  static const primaryTint = Color(0xFFD3E2F2);
+  static const primary = Color(0xFF1D4ED8); // royal blue: main buttons, active navigation (Premium v2)
+  static const primaryDark = Color(0xFF1E40AF);
+  static const primarySoft = Color(0xFFE8F0FE);
+  static const primaryTint = Color(0xFFDCE7FB);
   static const red = Color(0xFFE5252E); // alerts, exceptions, critical actions
   static const navy = Color(0xFF0E1726); // dark surfaces, admin side menu
+  static const hero = Color(0xFF0B1D3A); // Premium v2 hero cards
 
   static const ink = Color(0xFF172033); // main text
   static const body = Color(0xFF344054);
@@ -65,14 +66,14 @@ class GwColors extends ThemeExtension<GwColors> {
   final Color empty; // empty dots, tracks
 
   static const light = GwColors(
-    page: Color(0xFFF5F7FA),
+    page: Color(0xFFF3F5F9),
     surface: Color(0xFFFFFFFF),
-    raised: Color(0xFFEAEFF5),
-    border: Color(0xFFE5EAF0),
-    text: Color(0xFF172033),
-    muted: Color(0xFF667085),
-    accent: Color(0xFF0B4F8A),
-    accentSoft: Color(0xFFE7EFF8),
+    raised: Color(0xFFEDF1F7),
+    border: Color(0xFFE3E8F0),
+    text: Color(0xFF0E1726),
+    muted: Color(0xFF5B6779),
+    accent: Color(0xFF1D4ED8),
+    accentSoft: Color(0xFFE8F0FE),
     chip: Color(0xFFEEF2F6),
     empty: Color(0xFFD3DAE3),
   );
@@ -84,8 +85,8 @@ class GwColors extends ThemeExtension<GwColors> {
     border: Color(0xFF25344B),
     text: Color(0xFFF4F7FB),
     muted: Color(0xFFA7B3C4),
-    accent: Color(0xFF6FA8E8),
-    accentSoft: Color(0x1A6FA8E8),
+    accent: Color(0xFF7AA7FF),
+    accentSoft: Color(0x1F7AA7FF),
     chip: Color(0xFF22344D),
     empty: Color(0xFF2A384E),
   );
@@ -158,7 +159,7 @@ abstract final class EafsSpace {
 abstract final class EafsRadius {
   static const input = 8.0;
   static const button = 8.0;
-  static const card = 12.0;
+  static const card = 16.0;
   static const panel = 14.0;
   static const dialog = 16.0;
   static const sheet = 20.0;

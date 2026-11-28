@@ -107,7 +107,7 @@ enum GwTone {
   warning(EafsColors.warningInk, EafsColors.warningSoft, Color(0xFFE8A93A)),
   danger(EafsColors.dangerInk, EafsColors.dangerSoft, Color(0xFFF0646A)),
   info(EafsColors.infoInk, EafsColors.infoSoft, Color(0xFF5EA2E3)),
-  brand(EafsColors.primary, EafsColors.primarySoft, Color(0xFF6FA8E8)),
+  brand(EafsColors.primary, EafsColors.primarySoft, Color(0xFF7AA7FF)),
   neutral(EafsColors.body, Color(0xFFEEF2F6), Color(0xFFC9D3E1));
 
   const GwTone(this.ink, this.soft, this.onDark);
