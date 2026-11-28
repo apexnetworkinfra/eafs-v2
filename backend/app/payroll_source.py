@@ -72,4 +72,12 @@ def calculate(conn,employee,period):
         summary['paid_'+key+'_days']=sum(d['category']==category and d.get('paid_off') is True for d in days)
         summary['unpaid_'+key+'_days']=sum(d['category']==category and d.get('paid_off') is False for d in days)
         summary[key+'_earnings']=str(money(sum((Decimal(d['earnings'] or '0') for d in days if d['category']==category),Decimal(0))))
-    return encode({'employee':emp,'period':period,'joining_date':joining,'days':days,'summary':summary,'earnings':money(sum((Decimal(d['earnings'] or '0') for d in days),Decimal(0))),'issues':sorted(set(issues)),'overlap_rule':'HOLIDAY_PRECEDENCE'})
+    result={'employee':emp,'period':period,'joining_date':joining,'days':days,'summary':summary,'earnings':money(sum((Decimal(d['earnings'] or '0') for d in days),Decimal(0))),'issues':sorted(set(issues)),'overlap_rule':'HOLIDAY_PRECEDENCE'}
+    # Approved expense claims are paid back with this month's salary, as a separate line.
+    # Only added when there are claims, so snapshots of months without claims keep their hash.
+    from .expenses import approved_for
+    claims=approved_for(conn,employee,period,end)
+    if claims:
+        result['reimbursements']=[{'id':c['id'],'date':c['claim_date'],'category':c['category'],'amount':c['amount']} for c in claims]
+        result['reimbursement_total']=money(sum((c['amount'] for c in claims),Decimal(0)))
+    return encode(result)

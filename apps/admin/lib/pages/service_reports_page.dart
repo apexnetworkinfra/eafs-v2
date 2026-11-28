@@ -102,7 +102,7 @@ class _ServiceReportsPageState extends State<ServiceReportsPage> {
     return RefreshIndicator(
       onRefresh: _load,
       child: ListView(padding: const EdgeInsets.all(EafsSpace.xxl), children: [
-        const GwPageHeader(title: 'Service Reports', subtitle: 'One-page reports from engineers, with the customer-signed copy.'),
+        const GwHero(title: 'Service Reports', subtitle: 'One-page reports from engineers, with the customer-signed copy.'),
         const SizedBox(height: EafsSpace.xl),
         Wrap(spacing: 10, runSpacing: 10, crossAxisAlignment: WrapCrossAlignment.center, children: [
           SizedBox(

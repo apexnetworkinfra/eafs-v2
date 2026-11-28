@@ -14,6 +14,10 @@ abstract final class EafsColors {
   static const red = Color(0xFFE5252E); // alerts, exceptions, critical actions
   static const navy = Color(0xFF0E1726); // dark surfaces, admin side menu
   static const hero = Color(0xFF0B1D3A); // Premium v2 hero cards
+  static const heroDeep = Color(0xFF0E2A55); // hero gradient end
+  static const heroText = Color(0xFFFFFFFF); // text on hero cards
+  static const heroMuted = Color(0xFFA9B8CF); // secondary text on hero cards
+  static const heroLine = Color(0x33FFFFFF); // borders / dividers on hero cards
 
   static const ink = Color(0xFF172033); // main text
   static const body = Color(0xFF344054);

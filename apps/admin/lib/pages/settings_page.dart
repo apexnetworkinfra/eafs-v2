@@ -81,7 +81,7 @@ class _SettingsPageState extends State<SettingsPage> {
     final on = p?['configured'] == true;
     final devices = p?['devices'] is Map ? p!['devices'] as Map : const {};
     return ListView(padding: const EdgeInsets.all(EafsSpace.xxl), children: [
-      const GwPageHeader(title: 'Settings', subtitle: 'Company-wide configuration.'),
+      const GwHero(title: 'Settings', subtitle: 'Company-wide configuration.'),
       const SizedBox(height: EafsSpace.xl),
       if (_manager) ...[ManagerSettings(session: widget.session), const SizedBox(height: EafsSpace.lg)],
       GwSection(

@@ -85,7 +85,7 @@ class Sender:
         if r.status_code in (404,) or 'UNREGISTERED' in r.text or ('INVALID_ARGUMENT' in r.text and 'token' in r.text.lower()):return False
         log.warning('Push failed with HTTP %s',r.status_code);return None
 
-TITLES=(('ANNOUNCEMENT','Announcement'),('BIRTHDAY','Birthday 🎂'),('HOLIDAY','Holiday'),('CORRECTION','Attendance correction'),('LEAVE','Leave'),
+TITLES=(('ANNOUNCEMENT','Announcement'),('BIRTHDAY','Birthday 🎂'),('HOLIDAY','Holiday'),('CORRECTION','Attendance correction'),('LEAVE','Leave'),('EXPENSE','Expense claim'),
         ('PAYSLIP','Payslip'),('SHIFT','Attendance'),('MISSED','Attendance'),('SERVICE_REPORT','Service report'),('TASK','Task'),('LEGACY','Task'))
 
 def title_for(kind):

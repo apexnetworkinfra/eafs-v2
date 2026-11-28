@@ -92,6 +92,8 @@ class _EmployeeDetailPageState extends State<EmployeeDetailPage> {
                 const SizedBox(height: 16),
                 _BirthDateCard(session: widget.session, employeeId: '${widget.employee['id']}'),
                 const SizedBox(height: 16),
+                _FaceCard(session: widget.session, employeeId: '${widget.employee['id']}'),
+                const SizedBox(height: 16),
                 if (person['role'] == null || person['role'] == 'EMPLOYEE')
                   EmployeeLeaveCard(
                       api: widget.session.api, employeeId: '${widget.employee['id']}', canAdjust: widget.session.user?.isManager ?? false),
@@ -151,44 +153,94 @@ class _Header extends StatelessWidget {
   Widget build(BuildContext context) {
     final name = '${person['name']}';
     final status = '${person['status']}';
-    return Container(
-      padding: const EdgeInsets.all(EafsSpace.xl),
-      decoration: BoxDecoration(color: EafsColors.ink, borderRadius: BorderRadius.circular(20)),
-      child: Wrap(spacing: 20, runSpacing: 16, crossAxisAlignment: WrapCrossAlignment.center, children: [
-        Container(
-          width: 64,
-          height: 64,
-          alignment: Alignment.center,
-          decoration: BoxDecoration(color: const Color(0xFF14B8A6), borderRadius: BorderRadius.circular(18)),
-          child: Text(name.isEmpty ? '?' : name[0].toUpperCase(),
-              style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w700, color: EafsColors.ink)),
-        ),
-        Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-          Row(mainAxisSize: MainAxisSize.min, children: [
-            Text(name, style: const TextStyle(color: Colors.white, fontSize: 22, fontWeight: FontWeight.w700)),
-            const SizedBox(width: 10),
-            if (status == 'RELIEVED') const StatusChip(EafsStatus.relieved),
-            if (status == 'INACTIVE') const StatusChip(EafsStatus.relieved, label: 'Inactive'),
-          ]),
-          const SizedBox(height: 4),
-          Text('${person['employee_code'] ?? 'No Employee ID'} · ${person['branch_name'] ?? ''}',
-              style: const TextStyle(color: Color(0xFF94A3B8))),
-        ]),
+    return GwHero(
+      leading: GwAvatar(name, size: 64),
+      eyebrow: 'Employee',
+      title: name,
+      subtitle: '${person['employee_code'] ?? 'No Employee ID'} · ${person['branch_name'] ?? ''}',
+      stats: [
+        GwHeroStat(switch (status) { 'RELIEVED' => 'Relieved', 'INACTIVE' => 'Inactive', _ => 'Active' }, '',
+            tone: status == 'ACTIVE' ? GwTone.success : GwTone.neutral),
+      ],
+      actions: [
         if (onResetPassword != null)
-          OutlinedButton.icon(
-            style: OutlinedButton.styleFrom(
-                foregroundColor: Colors.white, side: const BorderSide(color: Color(0xFF334155))),
-            onPressed: onResetPassword,
-            icon: const Icon(Icons.lock_reset, size: 18),
-            label: const Text('Reset password'),
-          ),
+          OutlinedButton.icon(onPressed: onResetPassword, icon: const Icon(Icons.lock_reset, size: 18), label: const Text('Reset password')),
         if (onRelieve != null)
-          OutlinedButton.icon(
-            style: OutlinedButton.styleFrom(
-                foregroundColor: Colors.white, side: const BorderSide(color: Color(0xFF334155))),
-            onPressed: onRelieve,
-            icon: const Icon(Icons.logout, size: 18),
-            label: const Text('Relieve employee'),
+          OutlinedButton.icon(onPressed: onRelieve, icon: const Icon(Icons.logout, size: 18), label: const Text('Relieve employee')),
+      ],
+    );
+  }
+}
+
+/// Face check on punch-in: consent and reference photo status; HR can use the New Joining photo.
+class _FaceCard extends StatefulWidget {
+  const _FaceCard({required this.session, required this.employeeId});
+  final EafsSession session;
+  final String employeeId;
+
+  @override
+  State<_FaceCard> createState() => _FaceCardState();
+}
+
+class _FaceCardState extends State<_FaceCard> {
+  Map<String, dynamic>? _s;
+  bool _busy = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    try {
+      final r = Map<String, dynamic>.from(await widget.session.api.get('/api/v1/face/employees/${widget.employeeId}') as Map);
+      if (mounted) setState(() => _s = r);
+    } catch (_) {}
+  }
+
+  Future<void> _useJoining() async {
+    setState(() => _busy = true);
+    try {
+      await widget.session.api.post('/api/v1/face/employees/${widget.employeeId}/reference-from-joining', {});
+      await _load();
+      if (mounted) showMessage(context, 'Joining photo set as the face reference');
+    } catch (e) {
+      if (mounted) showMessage(context, e, error: true);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.gw;
+    final s = _s;
+    if (s == null) return const SizedBox();
+    final consent = s['consent'] != null;
+    final ref = s['reference'] as Map?;
+    return EafsCard(
+      child: Row(children: [
+        const GwIconTile(Icons.face_retouching_natural_outlined, size: 40),
+        const SizedBox(width: EafsSpace.md),
+        Expanded(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            const Text('Face check', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
+            Text(
+                !consent
+                    ? 'The employee has not given consent in the app. No face data is processed.'
+                    : ref == null
+                        ? 'Consent given. No reference photo yet.'
+                        : 'Consent given · reference from ${ref['source'] == 'JOINING' ? 'joining photo' : 'the app'} · ${'${ref['status']}'.toLowerCase().replaceAll('_', ' ')}',
+                style: TextStyle(fontSize: 12.5, color: c.muted)),
+            if (s['enabled'] != true) Text('Face check is off in Settings.', style: TextStyle(fontSize: 12, color: c.muted)),
+          ]),
+        ),
+        if (consent)
+          OutlinedButton(
+            style: OutlinedButton.styleFrom(minimumSize: const Size(0, kEafsMinTouch)),
+            onPressed: _busy ? null : _useJoining,
+            child: const Text('Use joining photo'),
           ),
       ]),
     );

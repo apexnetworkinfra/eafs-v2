@@ -128,6 +128,18 @@ abstract final class EafsTheme {
       ),
       snackBarTheme: const SnackBarThemeData(behavior: SnackBarBehavior.floating),
       dividerTheme: DividerThemeData(color: c.border, space: 1, thickness: 1),
+      // Premium v2 tables: tinted header, roomy rows, hairline dividers.
+      dataTableTheme: DataTableThemeData(
+        headingRowColor: WidgetStatePropertyAll(c.raised),
+        headingTextStyle: TextStyle(fontWeight: FontWeight.w600, fontSize: 12.5, color: c.muted, letterSpacing: 0.2),
+        dataTextStyle: TextStyle(fontSize: 13.5, color: c.text),
+        dataRowMinHeight: 56,
+        dataRowMaxHeight: 64,
+        headingRowHeight: 44,
+        horizontalMargin: EafsSpace.lg,
+        columnSpacing: EafsSpace.xxl,
+        dividerThickness: 1,
+      ),
       dividerColor: c.border,
       listTileTheme: ListTileThemeData(iconColor: c.muted, textColor: c.text),
       progressIndicatorTheme: ProgressIndicatorThemeData(color: c.accent),

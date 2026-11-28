@@ -1,6 +1,8 @@
 import 'package:eafs_core/eafs_core.dart';
 import 'package:flutter/material.dart';
 
+import 'expense_claims_page.dart';
+
 /// Corrections & Leave. Phone: Approvals inbox (Leave / Corrections). Web: Pending / History,
 /// filters, a table with the same actions and a detail drawer with the event log.
 class CorrectionsLeavePage extends StatelessWidget {
@@ -44,25 +46,32 @@ class _ApprovalsInboxState extends State<ApprovalsInbox> {
   int _version = 0;
   int _leaveCount = 0;
   int _correctionCount = 0;
+  int _expenseCount = 0;
 
   EafsApiClient get _api => widget.session.api;
 
   Future<List<Map<String, dynamic>>> _load() async {
     final pending = {'status': 'PENDING', 'limit': '100'};
-    final results = await Future.wait([_fetch(_api, 'leave', pending), _fetch(_api, 'corrections', pending)]);
+    final results = await Future.wait([
+      _fetch(_api, 'leave', pending),
+      _fetch(_api, 'corrections', pending),
+      _api.get('/api/v1/expenses', query: pending).then((v) => Map<String, dynamic>.from(v as Map)),
+    ]);
     final leave = _records(results[0]);
     final corrections = _records(results[1]);
+    final expenses = _records(results[2]);
     if (mounted) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) {
           setState(() {
             _leaveCount = leave.length;
             _correctionCount = corrections.length;
+            _expenseCount = expenses.length;
           });
         }
       });
     }
-    return _segment == 'leave' ? leave : corrections;
+    return switch (_segment) { 'leave' => leave, 'expenses' => expenses, _ => corrections };
   }
 
   void _done(bool ok) {
@@ -92,8 +101,9 @@ class _ApprovalsInboxState extends State<ApprovalsInbox> {
           width: double.infinity,
           child: SegmentedButton<String>(
             segments: [
-              ButtonSegment(value: 'leave', label: Text(_leaveCount > 0 ? 'Leave  $_leaveCount' : 'Leave'), icon: const Icon(Icons.event_note_outlined)),
-              ButtonSegment(value: 'corrections', label: Text(_correctionCount > 0 ? 'Corrections  $_correctionCount' : 'Corrections'), icon: const Icon(Icons.history_outlined)),
+              ButtonSegment(value: 'leave', label: Text(_leaveCount > 0 ? 'Leave $_leaveCount' : 'Leave')),
+              ButtonSegment(value: 'corrections', label: Text(_correctionCount > 0 ? 'Corrections $_correctionCount' : 'Corrections')),
+              ButtonSegment(value: 'expenses', label: Text(_expenseCount > 0 ? 'Expenses $_expenseCount' : 'Expenses')),
             ],
             selected: {_segment},
             onSelectionChanged: (v) => setState(() {
@@ -114,7 +124,11 @@ class _ApprovalsInboxState extends State<ApprovalsInbox> {
                     EmptyState(
                         icon: Icons.task_alt,
                         title: 'All caught up',
-                        message: _segment == 'leave' ? 'No leave requests are waiting.' : 'No attendance corrections are waiting.'),
+                        message: switch (_segment) {
+                          'leave' => 'No leave requests are waiting.',
+                          'expenses' => 'No expense claims are waiting.',
+                          _ => 'No attendance corrections are waiting.',
+                        }),
                   ])
                 : ListView.separated(
                     padding: const EdgeInsets.fromLTRB(EafsSpace.lg, EafsSpace.sm, EafsSpace.lg, EafsSpace.xxl),
@@ -123,6 +137,14 @@ class _ApprovalsInboxState extends State<ApprovalsInbox> {
                     itemBuilder: (context, i) {
                       final r = rows[i];
                       final own = _cannotDecide(widget.session, r);
+                      if (_segment == 'expenses') {
+                        final blocked = cannotDecideExpense(widget.session, r);
+                        return ExpenseClaimCard(r,
+                            showPerson: true,
+                            onBill: () => showBill(context, _api, r),
+                            onApprove: blocked ? null : () async => _done(await decideExpense(context, _api, r, true)),
+                            onReject: blocked ? null : () async => _done(await decideExpense(context, _api, r, false)));
+                      }
                       if (_segment == 'leave') {
                         return LeaveApprovalCard(r,
                             onApprove: own ? null : () async => _done(await decideLeave(context, _api, r, 'approve')),
@@ -375,9 +397,10 @@ class _WebModuleState extends State<_WebModule> {
               ),
             ),
       body: ListView(padding: const EdgeInsets.all(EafsSpace.xxl), children: [
-        GwPageHeader(
-          title: 'Corrections & Leave',
-          subtitle: 'Leave requests and attendance corrections waiting for a decision, and their history.',
+        GwHero(
+          eyebrow: 'Corrections & Leave',
+          title: _history ? 'Decision history' : 'Waiting for a decision',
+          subtitle: 'Leave requests and attendance corrections, with their full history.',
           actions: [
             OutlinedButton.icon(
               style: OutlinedButton.styleFrom(minimumSize: const Size(0, kEafsMinTouch)),

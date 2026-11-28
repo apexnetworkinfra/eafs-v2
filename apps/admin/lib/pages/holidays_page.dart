@@ -143,7 +143,7 @@ class _AdminHolidaysPageState extends State<AdminHolidaysPage> {
     return RefreshIndicator(
       onRefresh: _load,
       child: ListView(padding: const EdgeInsets.all(EafsSpace.xxl), children: [
-        GwPageHeader(
+        GwHero(
           title: 'Holidays',
           subtitle: 'Holidays are not counted as absent. Staff are notified of every new holiday.',
           actions: [

@@ -1,8 +1,8 @@
 # Handoff: Grazetech Workforce
 
 Steps 1–5 and the Premium v2 phone design are on `main`. Step 6 (leave & corrections) is PR #10
-(`step6-leave-corrections`); Step 7 (settings, salary, reports, branch transfers) builds on it in
-`step7-admin-modules`, migration 026. Engineering rules: see `/CLAUDE.md`.
+(`step6-leave-corrections`); Step 7 (settings, salary, reports, branch transfers) is migration 026. Both are merged.
+The final round (expense claims, admin web Premium v2, face match) is migration 027. Engineering rules: see `/CLAUDE.md`.
 
 ## Step 6: leave rules (as built, owner answers 28 Nov 2026)
 - Entitlement per calendar year: CL 12, SL 6, EL 12.
@@ -77,6 +77,30 @@ All nine Step 6 questions are answered; the rules above follow them.
   the old branch. Employees only (not HR/Admin accounts). Editing the branch on the employee form
   stays blocked.
 
+## Final round (as built)
+- **Expense claims** (`/api/v1/expenses`, migration 027): date, category (Travel, Fuel, Food,
+  Lodging, Parts, Other), amount, note and a bill (photo or PDF, cleaned by `joining.clean_upload`,
+  stored encrypted). Date is up to 60 days back, never future, and not in a Paid month.
+  Approvers follow the leave rules (Employee → branch HR/Admin or Manager; HR/Admin → Manager;
+  Manager → auto-approved and logged); reject needs a note; the claimant can cancel a pending claim.
+  Optional monthly limit per category (Settings → Expense claims) only warns (`over_limit`).
+  Approved claims are added to that month's salary as `reimbursements` / `reimbursement_total` in
+  the snapshot and a separate payslip line; final = earnings + reimbursement + adjustments. A Paid
+  month locks its claims. Notifications + push (`EXPENSE_*`, target `Expenses`).
+- **Admin web Premium v2**: shared `GwHero` (navy hero), `GwKpi` / `GwKpiRow`, `GwAvatar`,
+  `GwTableCard` and a DataTable theme in `eafs_core`; every desktop module uses the hero header.
+- **Face match** (`app/face.py`, review flag only, never blocks a punch):
+  - Models: OpenCV Zoo YuNet (MIT) for detection and SFace (Apache 2.0) for recognition, run with
+    `opencv-python-headless` (Apache 2.0) on our server. `ops/fetch_models.py` downloads them at image
+    build time and checks pinned SHA-256 values; `FACE_MODEL_DIR` (default `/srv/models`).
+  - DPDP: the employee gives consent once in Profile (notice: purpose, retention, withdrawal).
+    Without consent nothing is processed. Reference photo (taken in the app, or the New Joining
+    photo set by HR) and the face signature are stored encrypted and deleted on withdrawal and on
+    relieving (`face.erase`, called from `documents.relieve`). Each punch keeps only result + score.
+  - The delivery worker checks recent punch-ins every 20 s. Settings → Face check: on/off and
+    strictness (Relaxed 0.30, Normal 0.363, Strict 0.45 cosine). Live Attendance shows "Face OK" /
+    "Face mismatch — review" / "No face — review"; HR/Admin marks it reviewed (once, with a note).
+
 ## After merge (VPS)
 `sudo eafs-update self && sudo eafs-update web && sudo eafs-update backend`
-(migrations 025 and 026 run on backend update).
+(the backend update runs any new migrations, e.g. 027, and rebuilds the image with the face models).

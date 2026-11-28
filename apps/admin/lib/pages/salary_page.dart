@@ -176,16 +176,22 @@ class _SalaryPageState extends State<SalaryPage> {
         return RefreshIndicator(
           onRefresh: reload,
           child: ListView(padding: EdgeInsets.all(wide ? EafsSpace.xxl : EafsSpace.lg), children: [
-            if (wide) const GwPageHeader(title: 'Salary', subtitle: 'Monthly salary from attendance, approved leave and LOP.'),
-            if (wide) const SizedBox(height: EafsSpace.lg),
             _toolbar(),
             const SizedBox(height: EafsSpace.md),
-            Text(
-                all.isEmpty
-                    ? 'No salary run for ${fmtMonth(_month)} yet. Tap Run salary for month.'
-                    : '${totals['employees']} employees · ${rupees(totals['amount'])} total · ${totals['attention']} need attention · ${totals['paid']} Paid',
-                style: TextStyle(color: c.muted, fontWeight: FontWeight.w600)),
-            const SizedBox(height: EafsSpace.md),
+            GwHero(
+              eyebrow: 'Salary · ${fmtMonth(_month)}',
+              title: all.isEmpty ? 'No salary run yet' : '${rupees(totals['amount'])} payable',
+              subtitle: all.isEmpty
+                  ? 'Tap Run salary for month. It uses attendance, approved leave (paid), LOP (unpaid) and approved expense claims.'
+                  : '${totals['employees']} employees · reimbursements ${rupees(totals['reimbursement'])}',
+              stats: [
+                GwHeroStat('${count['ATTENTION']}', 'need attention', tone: GwTone.warning),
+                GwHeroStat('${count['READY']}', 'ready', tone: GwTone.info),
+                GwHeroStat('${count['APPROVED']}', 'approved', tone: GwTone.brand),
+                GwHeroStat('${count['PAID']}', 'paid', tone: GwTone.success),
+              ],
+            ),
+            const SizedBox(height: EafsSpace.lg),
             Wrap(spacing: EafsSpace.sm, runSpacing: EafsSpace.sm, children: [
               for (final t in _tabs)
                 ChoiceChip(
@@ -213,7 +219,7 @@ class _SalaryPageState extends State<SalaryPage> {
             if (rows.isEmpty)
               EafsCard(child: Text('Nothing in ${_tabNames[_tab]}.', style: TextStyle(color: c.muted)))
             else if (wide)
-              EafsCard(padding: EdgeInsets.zero, child: _table(rows))
+              GwTableCard(table: _table(rows))
             else
               for (final r in rows)
                 Padding(padding: const EdgeInsets.only(bottom: EafsSpace.sm + 2), child: _card(r)),
@@ -225,9 +231,7 @@ class _SalaryPageState extends State<SalaryPage> {
 
   bool _selectable(Map r) => _tab == 'READY' || _tab == 'APPROVED';
 
-  Widget _table(List<Map<String, dynamic>> rows) => SingleChildScrollView(
-        scrollDirection: Axis.horizontal,
-        child: DataTable(
+  Widget _table(List<Map<String, dynamic>> rows) => DataTable(
           showCheckboxColumn: _selectable(rows.first),
           columns: const [
             DataColumn(label: Text('Employee')),
@@ -236,7 +240,8 @@ class _SalaryPageState extends State<SalaryPage> {
             DataColumn(label: Text('Leave'), numeric: true),
             DataColumn(label: Text('LOP'), numeric: true),
             DataColumn(label: Text('Late'), numeric: true),
-            DataColumn(label: Text('Amount'), numeric: true),
+            DataColumn(label: Text('Reimburse'), numeric: true),
+            DataColumn(label: Text('Payable'), numeric: true),
             DataColumn(label: Text('Status')),
           ],
           rows: [
@@ -256,12 +261,12 @@ class _SalaryPageState extends State<SalaryPage> {
                   DataCell(Text(fmtDays(r['paid_leave_days']).split(' ').first)),
                   DataCell(Text(fmtDays(r['lop_days']).split(' ').first)),
                   DataCell(Text('${r['late_days'] ?? 0}')),
+                  DataCell(Text(toNum(r['reimbursement']) > 0 ? rupees(r['reimbursement']) : '—')),
                   DataCell(Text(rupees(r['final_amount']), style: const TextStyle(fontWeight: FontWeight.w600))),
                   DataCell(_status(r), onTap: () => _open(r)),
                 ],
               ),
           ],
-        ),
       );
 
   Widget _status(Map r) {
@@ -453,6 +458,7 @@ class _SalaryReviewPageState extends State<SalaryReviewPage> {
               EafsCard(
                 child: Wrap(spacing: EafsSpace.xxl, runSpacing: EafsSpace.md, children: [
                   _figure('Earnings', rupees(row['earnings'])),
+                  if (snap['reimbursements'] != null) _figure('Reimbursement', rupees(snap['reimbursement_total'])),
                   _figure('Adjustments', rupees(row['adjustments'])),
                   _figure('Payable', rupees(row['final_amount'])),
                   _figure('Paid leave', fmtDays((snap['summary'] as Map?)?['paid_leave_days'] ?? 0)),

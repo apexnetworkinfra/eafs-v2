@@ -33,6 +33,10 @@ class _ManagerSettingsState extends State<ManagerSettings> {
           _LeaveCard(api: _api, data: data, onSaved: _saved),
           const SizedBox(height: EafsSpace.lg),
           _AttendanceCard(api: _api, data: data, onSaved: _saved),
+          const SizedBox(height: EafsSpace.lg),
+          _ExpenseLimitsCard(api: _api, data: data, onSaved: _saved),
+          const SizedBox(height: EafsSpace.lg),
+          _FaceSettingsCard(api: _api, data: data, onSaved: _saved),
           if (((data['history'] as List?) ?? const []).isNotEmpty) ...[
             const SizedBox(height: EafsSpace.sm),
             Text(
@@ -281,4 +285,133 @@ class _AttendanceCardState extends State<_AttendanceCard> {
           _saveButton('Save attendance', _busy, _save),
         ]),
       );
+}
+
+class _ExpenseLimitsCard extends StatefulWidget {
+  const _ExpenseLimitsCard({required this.api, required this.data, required this.onSaved});
+  final EafsApiClient api;
+  final Map<String, dynamic> data;
+  final void Function(String) onSaved;
+
+  @override
+  State<_ExpenseLimitsCard> createState() => _ExpenseLimitsCardState();
+}
+
+class _ExpenseLimitsCardState extends State<_ExpenseLimitsCard> {
+  late final Map limits = ((widget.data['expenses'] as Map?)?['limits'] as Map?) ?? const {};
+  late final Map<String, TextEditingController> _fields = {
+    for (final k in expenseCategories.keys) k: TextEditingController(text: limits[k] == null ? '' : fmtDays(limits[k]).split(' ').first),
+  };
+  bool _busy = false;
+
+  Future<void> _save() async {
+    final out = <String, String?>{};
+    for (final e in _fields.entries) {
+      final t = e.value.text.trim().replaceAll(',', '');
+      if (t.isEmpty) {
+        out[e.key] = null;
+        continue;
+      }
+      final v = num.tryParse(t);
+      if (v == null || v <= 0) {
+        showMessage(context, 'Limits must be amounts above 0, or empty for no limit.', error: true);
+        return;
+      }
+      out[e.key] = v.toStringAsFixed(2);
+    }
+    setState(() => _busy = true);
+    try {
+      await widget.api.put('/api/v1/settings/expenses', {'limits': out});
+      widget.onSaved('Expense limits saved');
+    } catch (e) {
+      if (mounted) showMessage(context, e, error: true);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => GwSection(
+        title: 'Expense claims',
+        subtitle: 'Optional monthly limit per person for each category. Claims above it are still allowed but marked for HR.',
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Wrap(spacing: EafsSpace.md, runSpacing: EafsSpace.md, children: [
+            for (final e in expenseCategories.entries)
+              SizedBox(
+                width: 150,
+                child: TextField(
+                  controller: _fields[e.key],
+                  keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                  decoration: InputDecoration(labelText: '${e.value} / month', prefixText: '₹ ', hintText: 'No limit'),
+                ),
+              ),
+          ]),
+          const SizedBox(height: EafsSpace.md),
+          _saveButton('Save limits', _busy, _save),
+        ]),
+      );
+}
+
+class _FaceSettingsCard extends StatefulWidget {
+  const _FaceSettingsCard({required this.api, required this.data, required this.onSaved});
+  final EafsApiClient api;
+  final Map<String, dynamic> data;
+  final void Function(String) onSaved;
+
+  @override
+  State<_FaceSettingsCard> createState() => _FaceSettingsCardState();
+}
+
+class _FaceSettingsCardState extends State<_FaceSettingsCard> {
+  late final Map f = (widget.data['face'] as Map?) ?? const {};
+  late bool _on = f['enabled'] == true;
+  late String _strict = '${f['strictness'] ?? 'NORMAL'}';
+  bool _busy = false;
+
+  Future<void> _save() async {
+    setState(() => _busy = true);
+    try {
+      await widget.api.put('/api/v1/settings/face', {'enabled': _on, 'strictness': _strict});
+      widget.onSaved('Face check settings saved');
+    } catch (e) {
+      if (mounted) showMessage(context, e, error: true);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.gw;
+    return GwSection(
+      title: 'Face check on punch-in',
+      subtitle: 'Compares each punch-in selfie with the employee’s reference photo. It only flags for review; it never blocks a punch.',
+      trailing: GwPill(f['models_installed'] == true ? 'Models installed' : 'Models missing', tone: f['models_installed'] == true ? GwTone.success : GwTone.warning),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        SwitchListTile(
+          contentPadding: EdgeInsets.zero,
+          value: _on,
+          onChanged: (v) => setState(() => _on = v),
+          title: const Text('Face check'),
+          subtitle: const Text('Only for employees who gave consent in the app. Face data is deleted on withdrawal or relieving.'),
+        ),
+        const SizedBox(height: EafsSpace.sm),
+        Text('Match strictness', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: c.muted)),
+        const SizedBox(height: EafsSpace.sm),
+        SegmentedButton<String>(
+          segments: const [
+            ButtonSegment(value: 'RELAXED', label: Text('Relaxed')),
+            ButtonSegment(value: 'NORMAL', label: Text('Normal')),
+            ButtonSegment(value: 'STRICT', label: Text('Strict')),
+          ],
+          selected: {_strict},
+          onSelectionChanged: (v) => setState(() => _strict = v.first),
+        ),
+        const SizedBox(height: EafsSpace.sm),
+        Text('Stricter means more mismatches to review; relaxed means fewer.', style: TextStyle(fontSize: 12, color: c.muted)),
+        const SizedBox(height: EafsSpace.md),
+        _saveButton('Save face check', _busy, _save),
+      ]),
+    );
+  }
 }

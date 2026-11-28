@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 
 import '../services/offline_queue.dart';
 import '../services/punch_service.dart';
+import 'expenses_page.dart';
 
 /// Employee home (approved design "round Punch In"): shift + live clock, the big round
 /// punch button (In → Out → Day completed), today's status and this week at a glance.
@@ -423,8 +424,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           children: [
             _Action(icon: Icons.event_note_outlined, label: 'Apply leave', tone: GwTone.brand, onTap: _applyLeave),
             _Action(icon: Icons.receipt_long_outlined, label: 'Payslips', tone: GwTone.success, onTap: widget.openProfile),
-            _Action(icon: Icons.beach_access_outlined, label: 'Holidays', tone: GwTone.warning,
-                onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => HolidaysPage(api: widget.session.api)))),
+            _Action(icon: Icons.receipt_long_outlined, label: 'Expenses', tone: GwTone.warning,
+                onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => ExpensesPage(session: widget.session)))),
             _Action(icon: Icons.note_add_outlined, label: 'Service report', tone: GwTone.info, onTap: widget.openReports),
             _Action(icon: Icons.folder_outlined, label: 'Documents', tone: GwTone.info, onTap: widget.openDocuments),
             _Action(icon: Icons.history_outlined, label: 'Attendance', tone: GwTone.danger, onTap: widget.openAttendance),

@@ -1,6 +1,8 @@
 import 'package:eafs_core/eafs_core.dart';
 import 'package:flutter/material.dart';
 
+import 'expenses_page.dart';
+
 /// Profile (read-only), Paid payslips, appearance, password and sign out (design brief §9.9, §9.12).
 class ProfilePage extends StatelessWidget {
   const ProfilePage({super.key, required this.session, required this.appearance, required this.openDocuments});
@@ -78,6 +80,8 @@ class ProfilePage extends StatelessWidget {
             ]),
           ),
           const SizedBox(height: 12),
+          FaceConsentCard(api: session.api, takePhoto: takeReferencePhoto),
+          const SizedBox(height: 12),
           EafsCard(
             child: Column(children: [
               InfoRow('Employee ID', user.employeeCode ?? ''),
@@ -95,6 +99,14 @@ class ProfilePage extends StatelessWidget {
                 title: const Text('My documents'),
                 trailing: Icon(Icons.chevron_right, color: c.muted),
                 onTap: openDocuments,
+              ),
+              const Divider(height: 1),
+              ListTile(
+                minTileHeight: 52,
+                leading: const GwIconTile(Icons.receipt_long_outlined, tone: GwTone.success),
+                title: const Text('Expense claims'),
+                trailing: Icon(Icons.chevron_right, color: c.muted),
+                onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => ExpensesPage(session: session))),
               ),
               const Divider(height: 1),
               ListTile(

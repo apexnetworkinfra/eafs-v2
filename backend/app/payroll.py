@@ -84,8 +84,10 @@ def detail(conn,id):
     if not row:raise HTTPException(404,'Payroll unavailable')
     row['adjustment_history']=adjustments(conn,id);return encode(row)
 
+def reimbursement(snapshot):return Decimal(str(snapshot.get('reimbursement_total') or '0'))
+
 def recalculate(conn,row):
-    snapshot=calculate(conn,row['employee_id'],row['period']);values=adjustments(conn,row['id']);adjustment=sum((v['amount'] if v['kind']=='ADDITION' else -v['amount'] for v in values),Decimal(0));final=money(Decimal(snapshot['earnings'])+adjustment)
+    snapshot=calculate(conn,row['employee_id'],row['period']);values=adjustments(conn,row['id']);adjustment=sum((v['amount'] if v['kind']=='ADDITION' else -v['amount'] for v in values),Decimal(0));final=money(Decimal(snapshot['earnings'])+reimbursement(snapshot)+adjustment)
     source_hash=digest(snapshot)
     if final<0:snapshot['issues'].append('Deductions exceed earnings; reverse adjustment before approval')
     return conn.execute("UPDATE payrolls SET snapshot=%s,source_hash=%s,earnings=%s,adjustments=%s,final_amount=%s,status='DRAFT',approved_by=NULL,approved_at=NULL,revision=revision+1,updated_at=clock_timestamp() WHERE id=%s RETURNING *",(Jsonb(snapshot),source_hash,snapshot['earnings'],adjustment,final if final>=0 else None,row['id'])).fetchone()
@@ -102,7 +104,7 @@ def generate(body:Generate,actor=Depends(manager)):
             if existing:results.append(existing);continue
             unpaid_period(conn,employee,body.period);snapshot=calculate(conn,employee,body.period)
             if snapshot['joining_date'] and date.fromisoformat(snapshot['joining_date'])>month_end(body.period):continue
-            row=conn.execute('INSERT INTO payrolls(employee_id,period,snapshot,source_hash,earnings,final_amount,created_by) VALUES(%s,%s,%s,%s,%s,%s,%s) RETURNING *',(employee,body.period,Jsonb(snapshot),digest(snapshot),snapshot['earnings'],snapshot['earnings'],actor['id'])).fetchone();audit(conn,actor,'GENERATED',{},row['id']);results.append(row)
+            row=conn.execute('INSERT INTO payrolls(employee_id,period,snapshot,source_hash,earnings,final_amount,created_by) VALUES(%s,%s,%s,%s,%s,%s,%s) RETURNING *',(employee,body.period,Jsonb(snapshot),digest(snapshot),snapshot['earnings'],money(Decimal(snapshot['earnings'])+reimbursement(snapshot)),actor['id'])).fetchone();audit(conn,actor,'GENERATED',{},row['id']);results.append(row)
     return encode(results)
 def light(row,ref):
     """One salary-run row for the review table (no day-by-day list)."""
@@ -110,7 +112,7 @@ def light(row,ref):
     return {'id':row['id'],'employee_id':row['employee_id'],'name':emp.get('name'),'employee_code':emp.get('employee_code'),'branch_name':emp.get('branch_name'),
         'status':row['status'],'revision':row['revision'],'earnings':row['earnings'],'adjustments':row['adjustments'],'final_amount':row['final_amount'],
         'full_days':summary.get('full_days',0),'half_days':summary.get('half_days',0),'paid_leave_days':summary.get('paid_leave_days','0'),'lop_days':summary.get('lop_days','0'),
-        'late_days':summary.get('late_days',0),'payable_hours':summary.get('payable_hours'),'issues':snap.get('issues') or [],'paid_at':row.get('paid_at'),'payment_reference':ref}
+        'late_days':summary.get('late_days',0),'reimbursement':snap.get('reimbursement_total','0'),'payable_hours':summary.get('payable_hours'),'issues':snap.get('issues') or [],'paid_at':row.get('paid_at'),'payment_reference':ref}
 
 @router.get('')
 def listing(period:date,branch_id:UUID|None=None,q:str=Query('',max_length=150),summary:bool=False,actor=Depends(manager)):
@@ -120,7 +122,7 @@ def listing(period:date,branch_id:UUID|None=None,q:str=Query('',max_length=150),
         if not summary:return encode(rows)
         refs={r['employee_id']:r['payment_reference'] for r in conn.execute('SELECT employee_id,payment_reference FROM payroll_period_locks WHERE period=%s',(period,))}
         items=[light(r,refs.get(r['employee_id'])) for r in rows]
-        return encode({'period':period,'records':items,'totals':{'employees':len(items),'amount':sum((r['final_amount'] or 0 for r in rows),Decimal(0)),
+        return encode({'period':period,'records':items,'totals':{'employees':len(items),'reimbursement':sum((Decimal(str(i['reimbursement'])) for i in items),Decimal(0)),'amount':sum((r['final_amount'] or 0 for r in rows),Decimal(0)),
             'attention':sum(1 for i in items if i['status']=='DRAFT' and (i['issues'] or i['final_amount'] is None)),'paid':sum(1 for i in items if i['status']=='PAID')}})
 @router.get('/my-payslips')
 def own(actor=Depends(current_employee)):
@@ -143,7 +145,7 @@ def execute(id,action,body,actor):
             if row['status']!='DRAFT' and not(action=='reopen' and row['status']=='APPROVED'):raise HTTPException(409,'Draft payroll required')
             if action=='adjust':
                 if not body.reason.strip():raise HTTPException(422,'Adjustment reason required')
-                final=row['earnings']+row['adjustments']+(body.amount if body.kind=='ADDITION' else -body.amount)
+                final=row['earnings']+reimbursement(row['snapshot'])+row['adjustments']+(body.amount if body.kind=='ADDITION' else -body.amount)
                 if final<0:raise HTTPException(422,'Final payable cannot be negative')
                 conn.execute('INSERT INTO payroll_adjustments(payroll_id,kind,amount,reason,manager_id) VALUES(%s,%s,%s,%s,%s)',(id,body.kind,body.amount,body.reason.strip(),actor['id']))
             result=recalculate(conn,row)
