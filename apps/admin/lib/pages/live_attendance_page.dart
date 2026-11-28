@@ -17,6 +17,7 @@ const liveStatuses = <String, (String, GwTone)>{
   'NOT_PUNCHED_IN': ('Not punched in', GwTone.neutral),
   'INCOMPLETE': ('Incomplete', GwTone.danger),
   'OFF': ('Off', GwTone.neutral),
+  'HOLIDAY': ('Holiday', GwTone.success),
   'OFF_DAY_WORK': ('Off-day work', GwTone.info),
 };
 

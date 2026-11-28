@@ -1,7 +1,9 @@
 import 'package:eafs_core/eafs_core.dart';
 import 'package:flutter/material.dart';
 
+import 'pages/announcements_page.dart';
 import 'pages/branches_page.dart';
+import 'pages/holidays_page.dart';
 import 'pages/coming_soon_page.dart';
 import 'pages/dashboard_page.dart';
 import 'pages/employees_page.dart';
@@ -26,6 +28,7 @@ const adminModules = <AdminModule>[
   AdminModule('New Joining', Icons.person_add_alt_outlined, 'People'),
   AdminModule('Shifts', Icons.schedule_outlined, 'People'),
   AdminModule('Corrections & Leave', Icons.event_available_outlined, 'People'),
+  AdminModule('Holidays', Icons.beach_access_outlined, 'People'),
   AdminModule('Service Reports', Icons.description_outlined, 'Operations'),
   AdminModule('Branches', Icons.apartment_outlined, 'Operations', managerOnly: true),
   AdminModule('Branch Transfers', Icons.swap_horiz, 'Operations', managerOnly: true),
@@ -72,6 +75,8 @@ class _AdminShellState extends State<AdminShell> {
       'Branches' => BranchesPage(session: s),
       'HR/Admin Accounts' => HrAccountsPage(session: s),
       'New Joining' => JoiningPage(session: s),
+      'Announcements' => AdminAnnouncementsPage(session: s),
+      'Holidays' => AdminHolidaysPage(session: s),
       _ => ComingSoonPage(module: module.label, icon: module.icon),
     };
   }

@@ -43,7 +43,7 @@ def day_status(row,day,today,now):
         if state=='OPEN':return 'WORKING' if day>=today else 'INCOMPLETE'
         secs=row.get('working_duration_seconds') or 0
         return 'PRESENT' if secs>=FULL_DAY_SECONDS else 'HALF_DAY' if secs>=HALF_DAY_SECONDS else 'SHORT_DAY'
-    if off:return 'OFF'
+    if off:return 'HOLIDAY' if off.get('kind')=='HOLIDAY' else 'OFF'
     return 'NOT_PUNCHED_IN' if day>=today else 'ABSENT'
 
 def add_live_fields(row,geo,day,today,now,rules=None):
@@ -114,7 +114,7 @@ def daily_data(conn,actor,day,branch=None,q='',employee_id=None,include_inactive
 def summary(rows):
     active=[r for r in rows if r['active']]
     counts={s:sum(r['state']==s for r in active) for s in ('FULL_DAY','HALF_DAY','LEAVE','ABSENT','NO_ATTENDANCE')}
-    live={k:sum(r.get('day_status')==k for r in active) for k in ('PRESENT','WORKING','HALF_DAY','SHORT_DAY','ABSENT','ON_LEAVE','OFF','OFF_DAY_WORK','INCOMPLETE','NOT_PUNCHED_IN')}
+    live={k:sum(r.get('day_status')==k for r in active) for k in ('PRESENT','WORKING','HALF_DAY','SHORT_DAY','ABSENT','ON_LEAVE','OFF','HOLIDAY','OFF_DAY_WORK','INCOMPLETE','NOT_PUNCHED_IN')}
     live['OUT_OF_RANGE']=sum(bool(r.get('out_of_range')) for r in active)
     return {'live':live,'total_employees':len(active),'present':sum(r['state'] in ('OPEN','COMPLETED','FULL_DAY','HALF_DAY') for r in active),'late':sum(r['late_status']=='LATE' for r in active),'absent':counts['ABSENT'],'manual_full_day':counts['FULL_DAY'],'manual_half_day':counts['HALF_DAY'],'leave':counts['LEAVE'],'unclassified':counts['NO_ATTENDANCE']}
 

@@ -180,7 +180,7 @@ class IdentityTests(unittest.TestCase):
 
     def test_migration_idempotency_and_database_health(self):
         migrate()
-        self.assertEqual(self.execute("SELECT version FROM schema_migrations ORDER BY version"),[(1,),(2,),(3,),(4,),(5,),(6,),(7,),(8,),(9,),(10,),(11,),(12,),(13,),(14,),(15,),(16,),(17,),(18,),(19,),(20,),(21,)])
+        self.assertEqual(self.execute("SELECT version FROM schema_migrations ORDER BY version"),[(1,),(2,),(3,),(4,),(5,),(6,),(7,),(8,),(9,),(10,),(11,),(12,),(13,),(14,),(15,),(16,),(17,),(18,),(19,),(20,),(21,),(22,)])
         self.assertEqual(self.execute("SELECT count(*) FROM employees")[0][0],1)
         self.assertEqual(self.client.get("/health/ready").status_code,200)
 
@@ -194,7 +194,7 @@ class IdentityTests(unittest.TestCase):
         with patch.dict(os.environ,{"DATABASE_URL":url}):migrate();migrate()
         with psycopg.connect(url) as conn:
             self.assertEqual(conn.execute("SELECT name,password_hash FROM employees").fetchall(),[("Existing","preserved")])
-            self.assertEqual(conn.execute("SELECT version FROM schema_migrations ORDER BY version").fetchall(),[(1,),(2,),(3,),(4,),(5,),(6,),(7,),(8,),(9,),(10,),(11,),(12,),(13,),(14,),(15,),(16,),(17,),(18,),(19,),(20,),(21,)])
+            self.assertEqual(conn.execute("SELECT version FROM schema_migrations ORDER BY version").fetchall(),[(1,),(2,),(3,),(4,),(5,),(6,),(7,),(8,),(9,),(10,),(11,),(12,),(13,),(14,),(15,),(16,),(17,),(18,),(19,),(20,),(21,),(22,)])
 
     def test_password_whitespace_is_preserved(self):
         password=" "+self.password+" "

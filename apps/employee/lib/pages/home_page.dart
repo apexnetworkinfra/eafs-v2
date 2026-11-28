@@ -23,6 +23,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   late final OfflinePunchQueue _queue = OfflinePunchQueue(widget.session.api);
   List<PendingPunch> _pending = const [];
   int _ticks = 0;
+  int _feedTick = 0;
   Map<String, dynamic>? _today;
   List<Map<String, dynamic>> _history = const [];
   Object? _error;
@@ -229,12 +230,19 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     final inAt = parseDate(record?['punched_in_at']) ?? _pendingIn?.capturedAt.toLocal();
     final outAt = parseDate(record?['punched_out_at']) ?? (waitingOut.isEmpty ? null : waitingOut.last.capturedAt.toLocal());
     final worked = inAt == null ? Duration.zero : (outAt ?? now).difference(inAt);
-    final dayOff = _today?['day_off'] == true;
+    final off = _today?['day_off'];
+    final dayOff = off != null && off != false;
+    final offLabel = off is Map && '${off['label'] ?? ''}'.isNotEmpty
+        ? (off['kind'] == 'HOLIDAY' ? 'Holiday · ${off['label']}' : '${off['label']}')
+        : 'Day off';
     final label = TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, letterSpacing: .7, color: c.muted);
     final number = const TextStyle(fontSize: 19, fontWeight: FontWeight.w600, fontFeatures: [FontFeature.tabularFigures()]);
 
     return RefreshIndicator(
-      onRefresh: _load,
+      onRefresh: () async {
+        setState(() => _feedTick++);
+        await _syncPending();
+      },
       child: ListView(padding: const EdgeInsets.fromLTRB(20, 16, 20, 20), children: [
         Row(children: [
           Expanded(
@@ -278,7 +286,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                   const SizedBox(height: 4),
                   Text(
                     dayOff
-                        ? 'Day off'
+                        ? offLabel
                         : shift == null
                             ? 'No shift'
                             : '${fmtTime(shift['starts_at'])} – ${fmtTime(shift['ends_at'])}',
@@ -327,6 +335,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           const SizedBox(width: 10),
           Expanded(child: _QuickTile(icon: Icons.note_add_outlined, label: 'New service report', onTap: widget.openReports)),
         ]),
+        const SizedBox(height: 24),
+        HomeFeed(api: widget.session.api, userName: user.name, refresh: _feedTick),
       ]),
     );
   }

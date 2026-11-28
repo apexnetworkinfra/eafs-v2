@@ -1,4 +1,5 @@
 import secrets
+from datetime import date
 from uuid import UUID
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from psycopg.errors import UniqueViolation
@@ -194,3 +195,26 @@ def set_location_rule(employee_id:UUID,body:LocationRuleInput,actor=Depends(admi
             conn.execute('UPDATE employees SET location_rule=%s WHERE id=%s',(body.rule,employee_id))
             audit(conn,actor['id'],f'LOCATION_RULE_{old}_TO_{body.rule}',employee_id)
         return {'employee_id':employee_id,'rule':body.rule}
+
+
+class BirthDateInput(BaseModel):
+    model_config=ConfigDict(extra='forbid')
+    date_of_birth:date|None=None
+
+@router.get('/employees/{employee_id}/birth-date')
+def get_birth_date(employee_id:UUID,actor=Depends(admin)):
+    with database() as conn:
+        require_live_admin(conn,actor);employee_scope(conn,actor,employee_id)
+        return conn.execute('SELECT id AS employee_id,date_of_birth FROM employees WHERE id=%s',(employee_id,)).fetchone()
+
+@router.put('/employees/{employee_id}/birth-date')
+def set_birth_date(employee_id:UUID,body:BirthDateInput,actor=Depends(admin)):
+    """Used for automatic birthday wishes. Only HR/Admin can change it."""
+    if body.date_of_birth and not date(1940,1,1)<=body.date_of_birth<=date(2015,12,31):raise HTTPException(422,'Enter a valid date of birth')
+    with database() as conn:
+        lock_identity(conn);require_live_admin(conn,actor);employee_scope(conn,actor,employee_id)
+        old=conn.execute('SELECT date_of_birth FROM employees WHERE id=%s FOR UPDATE',(employee_id,)).fetchone()['date_of_birth']
+        if old!=body.date_of_birth:
+            conn.execute('UPDATE employees SET date_of_birth=%s WHERE id=%s',(body.date_of_birth,employee_id))
+            audit(conn,actor['id'],'BIRTH_DATE_CHANGED',employee_id)
+        return {'employee_id':employee_id,'date_of_birth':body.date_of_birth}

@@ -52,7 +52,7 @@ def live():
 def ready():
     try:
         with psycopg.connect(os.environ["DATABASE_URL"], connect_timeout=3) as conn:
-            version = conn.execute("SELECT version FROM schema_migrations WHERE version = 21").fetchone()
+            version = conn.execute("SELECT version FROM schema_migrations WHERE version = 22").fetchone()
             if not version:
                 raise RuntimeError("Schema unavailable")
         return {"status": "ready"}
@@ -85,6 +85,8 @@ app.include_router(payroll_router)
 
 from .notifications import router as notifications_router
 app.include_router(notifications_router)
+from .announcements import router as announcements_router
+app.include_router(announcements_router)
 
 from .final_reports import router as final_reports_router
 app.include_router(final_reports_router)

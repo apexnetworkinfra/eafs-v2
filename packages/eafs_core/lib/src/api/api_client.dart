@@ -81,6 +81,9 @@ class EafsApiClient {
   Future<dynamic> put(String path, Object body) async =>
       _decode(await _send(() => _http.put(uri(path), headers: _headers(), body: jsonEncode(body))));
 
+  Future<dynamic> delete(String path) async =>
+      _decode(await _send(() => _http.delete(uri(path), headers: _headers(contentType: null))));
+
   /// Raw upload (punch-in selfie, joining documents).
   Future<dynamic> postBytes(String path, Uint8List bytes, String contentType, [String? idempotencyKey]) async =>
       _decode(await _send(() => _http.post(uri(path),

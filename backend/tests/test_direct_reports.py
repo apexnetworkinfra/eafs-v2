@@ -107,4 +107,4 @@ class DirectReportTests(unittest.TestCase):
         with psycopg.connect(url) as c:
             self.assertEqual(c.execute('SELECT id,created_at FROM employees WHERE id=%s',(person[0],)).fetchone(),person)
             self.assertEqual(c.execute('SELECT id,call_number,created_at FROM service_calls').fetchone(),call)
-            self.assertEqual(c.execute('SELECT max(version) FROM schema_migrations').fetchone()[0],21)
+            self.assertEqual(c.execute('SELECT max(version) FROM schema_migrations').fetchone()[0],22)
