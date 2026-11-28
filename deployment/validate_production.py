@@ -33,6 +33,6 @@ def validate():
     for p in [*(ROOT/'backend/app').glob('*.py'),*(ROOT/'backend/ops').glob('*.py')]:ast.parse(p.read_text(encoding='utf-8'),feature_version=(3,12))
     for p in (ROOT/'deployment').rglob('*.sh'):assert b'\r' not in p.read_bytes(), 'Linux scripts require LF'
     caddy=(ROOT/'deployment/caddy/workforce.caddy').read_text();assert 'shared_web' not in caddy and 'file_server' not in caddy and 'X-Forwarded-For {http.request.remote.host}' in caddy
-    assert len(list((ROOT/'backend/migrations').glob("*.sql")))==23
+    assert len(list((ROOT/'backend/migrations').glob("*.sql")))==24
     return {'yaml_syntax':'passed','deployment_policy_checks':'passed','python_3_12_syntax':'passed','linux_script_line_endings':'passed','container_execution':'NOT RUN','docker_compose_config':'NOT RUN: local Docker CLI unavailable','caddy_validate':'NOT RUN: existing VPS Caddy not contacted','secret_values_printed':False}
 if __name__=='__main__':print(json.dumps(validate(),indent=2))

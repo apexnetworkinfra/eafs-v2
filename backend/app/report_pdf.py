@@ -4,6 +4,7 @@ import io
 import os
 from pathlib import Path
 from datetime import datetime
+from zoneinfo import ZoneInfo
 from xml.sax.saxutils import escape
 from reportlab.lib import colors
 from reportlab.lib.styles import getSampleStyleSheet,ParagraphStyle
@@ -132,6 +133,7 @@ def generate_pdf(snapshot,review,version,submitted_at,photos):
 
 def generate_simple_service_pdf(reports,generated,start=None,end=None,single=False,filter_label='All authorized reports'):
     """Immutable Module 7 snapshots. No assignment, approval or customer delivery."""
+    if single and reports and reports[0].get('form_version')==2:return generate_universal_service_pdf(reports[0],generated)
     from reportlab.pdfbase import pdfmetrics
     from reportlab.pdfbase.ttfonts import TTFont
     fonts=Path(__file__).resolve().parent/'fonts'
@@ -167,3 +169,77 @@ def generate_simple_service_pdf(reports,generated,start=None,end=None,single=Fal
     def footer(canvas,doc):
         canvas.setStrokeColor(TEAL);canvas.line(44,37,A4[0]-44,37);canvas.setFillColor(NAVY);canvas.setFont('EAFSManrope',8);canvas.drawString(44,24,'Service Management | Confidential');canvas.drawRightString(A4[0]-44,24,f'Page {doc.page}')
     out=io.BytesIO();SimpleDocTemplate(out,pagesize=A4,leftMargin=48,rightMargin=48,topMargin=40,bottomMargin=54,title='Service Report' if single else 'Employee Service Summary',author=company).build(story,onFirstPage=footer,onLaterPages=footer);return out.getvalue()
+
+
+CALL_TYPES={'INSTALLATION':'Installation','BREAKDOWN':'Breakdown / Repair','PREVENTIVE':'Preventive maintenance','SERVICE':'Service visit','INSPECTION':'Inspection','OTHER':'Other'}
+
+def generate_universal_service_pdf(row,generated):
+    """Service report v2: universal one-page field-service format (always fits on one A4 page).
+    The customer signs the printed copy; the engineer scans and uploads it."""
+    from reportlab.pdfbase import pdfmetrics
+    from reportlab.pdfbase.ttfonts import TTFont
+    from reportlab.platypus import KeepInFrame
+    fonts=Path(__file__).resolve().parent/'fonts'
+    for name,file in [('EAFSManrope','manrope_regular.ttf'),('EAFSManropeBold','manrope_bold.ttf')]:
+        if name not in pdfmetrics.getRegisteredFontNames():pdfmetrics.registerFont(TTFont(name,str(fonts/file)))
+    d=row.get('details') or {}
+    INK=colors.HexColor('#0F1F33');MUTED=colors.HexColor('#5B6B7F');LINE=colors.HexColor('#CBD5E1');SOFT=colors.HexColor('#F1F5F9');BRAND=colors.HexColor('#1E3A8A')
+    st=lambda n,**k:ParagraphStyle(n,fontName=k.pop('font','EAFSManrope'),textColor=k.pop('color',INK),**k)
+    label=st('L',font='EAFSManropeBold',fontSize=7,leading=9,color=MUTED)
+    value=st('V',fontSize=9,leading=12)
+    strong=st('S',font='EAFSManropeBold',fontSize=10.5,leading=13)
+    head=st('H',font='EAFSManropeBold',fontSize=8,leading=10,color=colors.white)
+    big=st('B',font='EAFSManropeBold',fontSize=18,leading=22,color=BRAND)
+    small=st('Sm',fontSize=7.5,leading=10,color=MUTED)
+    def p(v,style=value,empty='—'):return Paragraph(escape(str(v)).replace('\n','<br/>') if v not in (None,'') else empty,style)
+    def field(name,v,style=value):return [Paragraph(name.upper(),label),p(v,style)]
+    W=A4[0]-72
+    company=company_name();logo=logo_path()
+    stamp=row['submitted_at'].astimezone(ZoneInfo(row.get('organization_timezone') or 'Asia/Kolkata'))
+    left=[]
+    if logo:
+        img=Image(logo);img._restrictSize(150,46);img.hAlign='LEFT';left.append(img)
+    left+= [Paragraph(escape(company),strong),p(row.get('branch_address') or row.get('branch_name'),small)]
+    right=[Paragraph('SERVICE REPORT',big),Paragraph('Report No. <b>'+escape(row['reference'])+'</b>',value),Paragraph('Date: '+stamp.strftime('%d %b %Y'),value)]
+    header=Table([[left,right]],colWidths=[W*0.58,W*0.42])
+    header.setStyle(TableStyle([('VALIGN',(0,0),(-1,-1),'TOP'),('ALIGN',(1,0),(1,0),'RIGHT'),('LINEBELOW',(0,0),(-1,0),2,BRAND),('BOTTOMPADDING',(0,0),(-1,-1),8),('LEFTPADDING',(0,0),(-1,-1),0),('RIGHTPADDING',(0,0),(-1,-1),0)]))
+    for para in right:para.style=ParagraphStyle('R'+para.style.name,parent=para.style,alignment=2)
+    def box(title,rows,width):
+        t=Table([[Paragraph(title,head)]]+[[r] for r in rows],colWidths=[width])
+        t.setStyle(TableStyle([('BACKGROUND',(0,0),(-1,0),BRAND),('BOX',(0,0),(-1,-1),0.8,LINE),('LEFTPADDING',(0,0),(-1,-1),8),('RIGHTPADDING',(0,0),(-1,-1),8),('TOPPADDING',(0,1),(-1,-1),3),('BOTTOMPADDING',(0,-1),(-1,-1),6)]))
+        return t
+    half=(W-10)/2
+    def pair(a,b,w):
+        t=Table([[a,b]],colWidths=[w/2-4,w/2-4]);t.setStyle(TableStyle([('LEFTPADDING',(0,0),(-1,-1),0),('RIGHTPADDING',(0,0),(-1,-1),0),('VALIGN',(0,0),(-1,-1),'TOP')]));return t
+    engineer=box('SERVICE ENGINEER',[field('Name',row['employee_name'],strong),pair(field('Employee ID',row.get('employee_code') or 'Not assigned'),field('Mobile',row.get('mobile')),half-16),field('Email',row.get('email')),field('Branch',row.get('branch_name'))],half)
+    customer=box('CUSTOMER',[field('Customer / Company',d.get('customer_name'),strong),pair(field('Contact person',d.get('contact_person')),field('Phone',d.get('customer_phone')),half-16),field('Site address',d.get('site_address'))],half)
+    people=Table([[engineer,customer]],colWidths=[half+5,half+5]);people.setStyle(TableStyle([('VALIGN',(0,0),(-1,-1),'TOP'),('LEFTPADDING',(0,0),(-1,-1),0),('RIGHTPADDING',(0,0),(0,0),5),('RIGHTPADDING',(1,0),(1,0),0)]))
+    status='Completed' if row['resolution_status']=='RESOLVED' else 'Pending'
+    grid=[[field('Call / Ticket No.',d.get('call_number')),field('Call type',CALL_TYPES.get(d.get('call_type'),'Service visit')),field('Time in',d.get('time_in')),field('Time out',d.get('time_out')),field('Status',status,strong)],
+          [field('Equipment / Product',d.get('equipment')),field('Model',d.get('model')),field('Serial No.',d.get('serial_number')),'','']]
+    call=Table(grid,colWidths=[W*0.26,W*0.22,W*0.17,W*0.17,W*0.18])
+    call.setStyle(TableStyle([('BOX',(0,0),(-1,-1),0.8,LINE),('INNERGRID',(0,0),(-1,-1),0.5,LINE),('SPAN',(2,1),(4,1)),('VALIGN',(0,0),(-1,-1),'TOP'),('BACKGROUND',(0,0),(-1,-1),SOFT),('LEFTPADDING',(0,0),(-1,-1),6),('TOPPADDING',(0,0),(-1,-1),4),('BOTTOMPADDING',(0,0),(-1,-1),5)]))
+    def section(title,text):
+        t=Table([[Paragraph(title,head)],[p(text)]],colWidths=[W])
+        t.setStyle(TableStyle([('BACKGROUND',(0,0),(-1,0),BRAND),('BOX',(0,0),(-1,-1),0.8,LINE),('LEFTPADDING',(0,0),(-1,-1),8),('RIGHTPADDING',(0,0),(-1,-1),8),('TOPPADDING',(0,1),(-1,1),5),('BOTTOMPADDING',(0,1),(-1,1),7)]))
+        return t
+    def sign(title,lines):
+        rows=[[Paragraph(title,head)],[Spacer(1,46)],[Table([[Paragraph(x.upper(),label)] for x in lines],colWidths=[half-16])]]
+        t=Table(rows,colWidths=[half]);t.setStyle(TableStyle([('BACKGROUND',(0,0),(-1,0),BRAND),('BOX',(0,0),(-1,-1),0.8,LINE),('LINEABOVE',(0,2),(-1,2),0.6,LINE),('LEFTPADDING',(0,0),(-1,-1),8)]))
+        return t
+    signs=Table([[sign('ENGINEER SIGNATURE',['Name: '+row['employee_name'],'Date:']),sign('CUSTOMER SIGNATURE & SEAL',['Name:','Date:'])]],colWidths=[half+5,half+5])
+    signs.setStyle(TableStyle([('LEFTPADDING',(0,0),(-1,-1),0),('RIGHTPADDING',(0,0),(0,0),5),('RIGHTPADDING',(1,0),(1,0),0)]))
+    body=[header,Spacer(1,10),people,Spacer(1,8),call,Spacer(1,8),section('PROBLEM REPORTED',row['issue']),Spacer(1,6),section('WORK DONE / RESOLUTION',row['resolution'])]
+    if d.get('parts_used'):body+=[Spacer(1,6),section('PARTS / MATERIALS USED',d['parts_used'])]
+    if row.get('next_visit'):body+=[Spacer(1,6),section('RECOMMENDATION / NEXT VISIT',row['next_visit'])]
+    if d.get('customer_remarks'):body+=[Spacer(1,6),section('CUSTOMER REMARKS',d['customer_remarks'])]
+    body+=[Spacer(1,10),Paragraph('I confirm the above work was carried out to my satisfaction.',small),Spacer(1,4),signs]
+    def footer(canvas,doc):
+        canvas.setFont('EAFSManrope',7);canvas.setFillColor(MUTED)
+        canvas.drawString(36,22,f"{row['reference']}  ·  Submitted {stamp.strftime('%d %b %Y %H:%M')}  ·  Computer-generated report; customer signs the printed copy.")
+        canvas.drawRightString(A4[0]-36,22,company)
+    out=io.BytesIO()
+    doc=SimpleDocTemplate(out,pagesize=A4,leftMargin=36,rightMargin=36,topMargin=30,bottomMargin=36,title='Service Report '+row['reference'],author=company)
+    frame_h=A4[1]-30-36
+    doc.build([KeepInFrame(W,frame_h-4,body,mode='shrink')],onFirstPage=footer,onLaterPages=footer)
+    return out.getvalue()

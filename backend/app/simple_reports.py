@@ -4,7 +4,7 @@ from datetime import date
 from typing import Literal
 from uuid import UUID
 from zoneinfo import ZoneInfo,ZoneInfoNotFoundError
-from fastapi import APIRouter,Depends,Header,Query,Response,HTTPException
+from fastapi import APIRouter,Depends,Header,Query,Response,HTTPException,Request
 from fastapi.encoders import jsonable_encoder
 from pydantic import BaseModel,ConfigDict,Field
 from psycopg.types.json import Jsonb
@@ -16,9 +16,27 @@ from .authorization import require_branch
 from .report_pdf import generate_simple_service_pdf
 router=APIRouter(prefix='/api/v1/service-reports',tags=['independent service reports'])
 Status=Literal['RESOLVED','NOT_RESOLVED']
-PUBLIC='r.id,r.reference,r.employee_id,r.employee_name,r.employee_code,r.mobile,r.email,r.branch_id,r.branch_name,r.submitted_at,r.service_date,r.organization_timezone,r.issue,r.resolution,r.next_visit,r.resolution_status'
+PUBLIC='r.form_version,r.details,r.branch_address,(SELECT count(*) FROM simple_service_report_scans x WHERE x.report_id=r.id) AS signed_copies,r.id,r.reference,r.employee_id,r.employee_name,r.employee_code,r.mobile,r.email,r.branch_id,r.branch_name,r.submitted_at,r.service_date,r.organization_timezone,r.issue,r.resolution,r.next_visit,r.resolution_status'
+CallType=Literal['INSTALLATION','BREAKDOWN','PREVENTIVE','SERVICE','INSPECTION','OTHER']
+class Details(BaseModel):
+    """Universal field-service report fields (v2). All optional except the customer name."""
+    model_config=ConfigDict(extra='forbid',str_strip_whitespace=True)
+    customer_name:str=Field(min_length=1,max_length=200)
+    contact_person:str=Field(default='',max_length=150)
+    customer_phone:str=Field(default='',max_length=40)
+    site_address:str=Field(default='',max_length=600)
+    call_number:str=Field(default='',max_length=60)
+    call_type:CallType='SERVICE'
+    equipment:str=Field(default='',max_length=200)
+    model:str=Field(default='',max_length=120)
+    serial_number:str=Field(default='',max_length=120)
+    time_in:str=Field(default='',pattern=r'^$|^([01][0-9]|2[0-3]):[0-5][0-9]$')
+    time_out:str=Field(default='',pattern=r'^$|^([01][0-9]|2[0-3]):[0-5][0-9]$')
+    parts_used:str=Field(default='',max_length=2000)
+    customer_remarks:str=Field(default='',max_length=1000)
 class Report(BaseModel):
     model_config=ConfigDict(extra='forbid',str_strip_whitespace=True)
+    details:Details|None=None
     issue:str=Field(min_length=1,max_length=4000)
     resolution:str=Field(min_length=1,max_length=8000)
     next_visit:str=Field(default='',max_length=2000)
@@ -31,7 +49,7 @@ def clock(conn):
     stamp=conn.execute('SELECT clock_timestamp() AS t').fetchone()['t'];return stamp,stamp.astimezone(tz).date(),zone
 
 def profile(conn,actor):
-    row=conn.execute('SELECT e.id,e.name,e.employee_code,e.email,e.branch_id,b.name AS branch_name FROM employees e LEFT JOIN branches b ON b.id=e.branch_id WHERE e.id=%s',(actor['id'],)).fetchone()
+    row=conn.execute('SELECT e.id,e.name,e.employee_code,e.email,e.branch_id,b.name AS branch_name,COALESCE(b.address,\'\') AS branch_address FROM employees e LEFT JOIN branches b ON b.id=e.branch_id WHERE e.id=%s',(actor['id'],)).fetchone()
     joining=conn.execute("SELECT id,encrypted_profile FROM joining_records WHERE employee_id=%s AND status='COMPLETE'",(actor['id'],)).fetchone();mobile=None
     if joining:
         from .joining import decrypt
@@ -57,7 +75,7 @@ def where(actor,employee,start,end,status,branch,q):
         branch=actor['branch_id']
     return """(%s::uuid IS NULL OR r.employee_id=%s) AND (%s::date IS NULL OR r.service_date>=%s)
      AND (%s::date IS NULL OR r.service_date<=%s) AND (%s::text IS NULL OR r.resolution_status=%s)
-     AND (%s::uuid IS NULL OR r.branch_id=%s) AND (strpos(lower(r.employee_name),lower(%s))>0 OR strpos(lower(COALESCE(r.employee_code,'')),lower(%s))>0 OR strpos(lower(r.reference),lower(%s))>0 OR strpos(lower(r.issue),lower(%s))>0)""",(employee,employee,start,start,end,end,status,status,branch,branch,q,q,q,q)
+     AND (%s::uuid IS NULL OR r.branch_id=%s) AND (strpos(lower(r.employee_name),lower(%s))>0 OR strpos(lower(COALESCE(r.employee_code,'')),lower(%s))>0 OR strpos(lower(r.reference),lower(%s))>0 OR strpos(lower(r.issue),lower(%s))>0 OR strpos(lower(COALESCE(r.details->>'customer_name','')),lower(%s))>0)""",(employee,employee,start,start,end,end,status,status,branch,branch,q,q,q,q,q)
 
 def event(conn,actor,kind,detail,report=None,branch=None):
     conn.execute('INSERT INTO simple_service_report_events(report_id,actor_id,actor_role,branch_id,kind,detail) VALUES(%s,%s,%s,%s,%s,%s)',(report,actor['id'],actor['role'],branch,kind,Jsonb(jsonable_encoder(detail))))
@@ -73,8 +91,9 @@ def submit(body:Report,response:Response,key:UUID=Header(alias='Idempotency-Key'
             if old.pop('request_fingerprint')!=fingerprint:raise HTTPException(409,'Request key belongs to different report content')
             response.status_code=200;return old
         person=profile(conn,user);require_branch(conn,person['branch_id']);stamp,day,zone=clock(conn)
-        row=conn.execute(f"""INSERT INTO simple_service_reports(employee_id,employee_name,employee_code,mobile,email,branch_id,branch_name,submitted_at,service_date,organization_timezone,issue,resolution,next_visit,resolution_status,request_key,request_fingerprint)
-         VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING *""",(user['id'],person['name'],person['employee_code'],person['mobile'],person['email'],person['branch_id'],person['branch_name'],stamp,day,zone,body.issue,body.resolution,body.next_visit,body.resolution_status,key,fingerprint)).fetchone()
+        row=conn.execute(f"""INSERT INTO simple_service_reports(employee_id,employee_name,employee_code,mobile,email,branch_id,branch_name,submitted_at,service_date,organization_timezone,issue,resolution,next_visit,resolution_status,request_key,request_fingerprint,form_version,details,branch_address)
+         VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING *""",(user['id'],person['name'],person['employee_code'],person['mobile'],person['email'],person['branch_id'],person['branch_name'],stamp,day,zone,body.issue,body.resolution,body.next_visit,body.resolution_status,key,fingerprint,
+           2 if body.details else 1,Jsonb(body.details.model_dump() if body.details else {}),person['branch_address'])).fetchone()
         event(conn,user,'SUBMITTED',{'reference':row['reference'],'employee_code':row['employee_code'],'resolution_status':row['resolution_status']},row['id'],row['branch_id']);audit(conn,user['id'],'SIMPLE_SERVICE_REPORT_SUBMITTED',row['id'])
         row.pop('request_key');row.pop('request_fingerprint');return row
 
@@ -151,6 +170,45 @@ def history(offset:int=Query(0,ge=0),actor=Depends(current_employee)):
     with database() as conn:
         user=live(conn,actor,admin=True);condition='TRUE' if user['role']=='MANAGER' else 'branch_id=%s';args=() if user['role']=='MANAGER' else (user['branch_id'],)
         return conn.execute(f'SELECT * FROM simple_service_report_events WHERE {condition} ORDER BY created_at DESC,id LIMIT 100 OFFSET %s',(*args,offset)).fetchall()
+
+def safe(value):return re.sub(r'[^A-Za-z0-9]+','_',str(value or '')).strip('_')[:60]
+
+@router.post('/{id}/signed-copy',status_code=201)
+async def upload_signed(id:UUID,request:Request,actor=Depends(current_employee)):
+    """The engineer uploads the customer-signed paper report (photo or PDF, max 5 MB).
+    Saved as <EmployeeID>_<Name>_<Reference>_signed.<ext>."""
+    if actor['role']!='EMPLOYEE':raise HTTPException(403,'Only the engineer who wrote the report can upload its signed copy')
+    from .joining import clean_upload
+    data=bytearray()
+    async for chunk in request.stream():
+        data.extend(chunk)
+        if len(data)>10485760:raise HTTPException(413,'File must be at most 10 MB')
+    data,mime=clean_upload(data,request.headers.get('content-type',''),True,2400)
+    if len(data)>5242880:raise HTTPException(413,'File must be at most 5 MB after processing')
+    with database() as conn:
+        user=live(conn,actor);row=authorized_report(conn,id,user)
+        if row['employee_id']!=user['id']:raise HTTPException(403,'Own service reports only')
+        n=conn.execute('SELECT count(*) AS n FROM simple_service_report_scans WHERE report_id=%s',(id,)).fetchone()['n']
+        if n>=10:raise HTTPException(409,'This report already has 10 signed copies')
+        name=f"{safe(row['employee_code'] or 'NOID')}_{safe(row['employee_name'])}_{safe(row['reference'])}_signed{'' if n==0 else '_'+str(n+1)}.{'pdf' if mime=='application/pdf' else 'jpg'}"
+        scan=conn.execute('INSERT INTO simple_service_report_scans(report_id,employee_id,file_name,mime,content,sha256) VALUES(%s,%s,%s,%s,%s,%s) RETURNING id,file_name,mime,uploaded_at',
+            (id,user['id'],name,mime,data,hashlib.sha256(data).hexdigest())).fetchone()
+        event(conn,user,'SIGNED_COPY_UPLOADED',{'file_name':name},id,row['branch_id']);audit(conn,user['id'],'SERVICE_REPORT_SIGNED_COPY',id)
+        return scan
+
+@router.get('/{id}/signed-copies')
+def signed_list(id:UUID,actor=Depends(current_employee)):
+    with database() as conn:
+        authorized_report(conn,id,live(conn,actor))
+        return conn.execute('SELECT id,file_name,mime,octet_length(content) AS size,uploaded_at FROM simple_service_report_scans WHERE report_id=%s ORDER BY uploaded_at',(id,)).fetchall()
+
+@router.get('/{id}/signed-copies/{scan_id}')
+def signed_file(id:UUID,scan_id:UUID,actor=Depends(current_employee)):
+    with database() as conn:
+        authorized_report(conn,id,live(conn,actor))
+        scan=conn.execute('SELECT file_name,mime,content FROM simple_service_report_scans WHERE id=%s AND report_id=%s',(scan_id,id)).fetchone()
+        if not scan:raise HTTPException(404,'Signed copy unavailable')
+        return Response(bytes(scan['content']),media_type=scan['mime'],headers={'Content-Disposition':f'attachment; filename="{scan["file_name"]}"','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'})
 
 @router.get('/{id}/pdf')
 def individual_pdf(id:UUID,actor=Depends(current_employee)):

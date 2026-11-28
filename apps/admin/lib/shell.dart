@@ -10,6 +10,7 @@ import 'pages/employees_page.dart';
 import 'pages/hr_accounts_page.dart';
 import 'pages/joining_page.dart';
 import 'pages/live_attendance_page.dart';
+import 'pages/service_reports_page.dart';
 import 'pages/settings_page.dart';
 
 class AdminModule {
@@ -85,6 +86,7 @@ class _AdminShellState extends State<AdminShell> {
       'Announcements' => AdminAnnouncementsPage(session: s),
       'Holidays' => AdminHolidaysPage(session: s),
       'Settings' => SettingsPage(session: s),
+      'Service Reports' => ServiceReportsPage(session: s),
       _ => ComingSoonPage(module: module.label, icon: module.icon),
     };
   }

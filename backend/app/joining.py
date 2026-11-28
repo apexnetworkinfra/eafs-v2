@@ -161,22 +161,17 @@ def complete(id:UUID,body:Completion,actor=Depends(admin)):
             audit(conn,actor['id'],'JOINING_COMPLETED',id);return view(conn,row,actor=actor)
     except UniqueViolation:raise HTTPException(409,'Email or Employee ID is already registered; existing account was not changed')
 
-@router.post('/{id}/documents',status_code=201)
-async def upload(id:UUID,request:Request,kind:str=Query(pattern='^(PHOTO|RESUME|EDUCATION|EXPERIENCE|OTHER)$'),actor=Depends(admin)):
-    data=bytearray()
-    async for chunk in request.stream():
-        data.extend(chunk)
-        if len(data)>5242880:raise HTTPException(413,'Document must be at most 5 MB')
-    mime=request.headers.get('content-type','')
+def clean_upload(data,mime,allow_pdf=True,max_px=1600):
+    """Re-encode images to JPEG (max 1600 px) and accept only passive PDFs. Returns (bytes, mime)."""
     if mime in ('image/jpeg','image/png'):
         try:
             with warnings.catch_warnings():
                 warnings.simplefilter('error',Image.DecompressionBombWarning)
                 with Image.open(io.BytesIO(data)) as image:
                     if image.width*image.height>20000000:raise ValueError()
-                    clean=ImageOps.exif_transpose(image).convert('RGB');clean.thumbnail((1600,1600));output=io.BytesIO();clean.save(output,'JPEG',quality=88);data=output.getvalue();mime='image/jpeg'
+                    clean=ImageOps.exif_transpose(image).convert('RGB');clean.thumbnail((max_px,max_px));output=io.BytesIO();clean.save(output,"JPEG",quality=88);data=output.getvalue();mime='image/jpeg'
         except (UnidentifiedImageError,OSError,ValueError,Image.DecompressionBombError,Image.DecompressionBombWarning):raise HTTPException(415,'Upload a valid JPEG or PNG image')
-    elif mime=='application/pdf' and kind!='PHOTO':
+    elif mime=='application/pdf' and allow_pdf:
         try:
             from pypdf import PdfReader
             from pypdf.generic import DictionaryObject,ArrayObject,IndirectObject
@@ -198,6 +193,15 @@ async def upload(id:UUID,request:Request,kind:str=Query(pattern='^(PHOTO|RESUME|
             inspect(reader.trailer)
         except Exception:raise HTTPException(415,'Upload a valid passive PDF without scripts, forms or embedded files')
     else:raise HTTPException(415,'Use JPEG/PNG images or passive PDF documents; photograph must be an image')
+    return bytes(data),mime
+
+@router.post('/{id}/documents',status_code=201)
+async def upload(id:UUID,request:Request,kind:str=Query(pattern='^(PHOTO|RESUME|EDUCATION|EXPERIENCE|OTHER)$'),actor=Depends(admin)):
+    data=bytearray()
+    async for chunk in request.stream():
+        data.extend(chunk)
+        if len(data)>5242880:raise HTTPException(413,'Document must be at most 5 MB')
+    data,mime=clean_upload(data,request.headers.get('content-type',''),kind!='PHOTO')
     if not data:raise HTTPException(422,'Empty document')
     with database() as conn:
         lock_identity(conn);require_live_admin(conn,actor);record(conn,id,actor,True)
