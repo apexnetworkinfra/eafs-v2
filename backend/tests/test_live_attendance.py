@@ -4,7 +4,7 @@ from unittest.mock import patch
 
 import test_attendance as base
 from app.attendance_management import day_status, distance_m
-from datetime import date
+from datetime import date, datetime, timedelta, timezone
 
 
 class DayStatusRules(unittest.TestCase):
@@ -108,6 +108,27 @@ class LiveAttendanceApi(unittest.TestCase):
     def test_employee_cannot_change_location_rule(self):
         r = self.client.put(f"/api/v1/employees/{self.person['id']}/location-rule", headers=self.headers(self.token), json={'rule': 'OFF'})
         self.assertIn(r.status_code, (401, 403))
+
+
+    def test_offline_punch_keeps_phone_time_and_flags_late_sync(self):
+        captured = datetime.now(timezone.utc) - timedelta(hours=30)
+        photo = self.photo().json()['upload_id']
+        r = self.post('/punch-in', {'selfie_upload_id': photo, 'location': self.loc, 'captured_at': captured.isoformat()})
+        self.assertEqual(r.status_code, 201, r.text)
+        body = r.json()
+        self.assertTrue(body['offline'])
+        self.assertTrue(body['offline_review'])
+        self.assertLess(abs(datetime.fromisoformat(body['punched_in_at']) - captured), timedelta(seconds=1))
+        out = self.post(f"/{body['id']}/punch-out", {'location': self.loc, 'captured_at': (captured + timedelta(hours=8)).isoformat()})
+        self.assertEqual(out.status_code, 200, out.text)
+        self.assertEqual(out.json()['working_duration_seconds'], 8 * 3600)
+
+    def test_offline_punch_limits(self):
+        photo = self.photo().json()['upload_id']
+        future = (datetime.now(timezone.utc) + timedelta(hours=1)).isoformat()
+        self.assertEqual(self.post('/punch-in', {'selfie_upload_id': photo, 'location': self.loc, 'captured_at': future}).status_code, 422)
+        old = (datetime.now(timezone.utc) - timedelta(days=8)).isoformat()
+        self.assertEqual(self.post('/punch-in', {'selfie_upload_id': photo, 'location': self.loc, 'captured_at': old}).status_code, 422)
 
 
 if __name__ == '__main__':

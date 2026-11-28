@@ -232,9 +232,11 @@ String _location(Map<String, dynamic> r) {
   return dist.isEmpty ? 'Location logged' : 'At office · $dist';
 }
 
-GwPill _pill(Map<String, dynamic> r) {
+Widget _pill(Map<String, dynamic> r) {
   final s = liveStatuses['${r['day_status']}'] ?? ('${r['day_status'] ?? '—'}', GwTone.neutral);
-  return GwPill(s.$1, tone: s.$2);
+  final pill = GwPill(s.$1, tone: s.$2);
+  if (r['offline_review'] != true) return pill;
+  return Wrap(spacing: 4, runSpacing: 4, children: [pill, const GwPill('Review', tone: GwTone.warning)]);
 }
 
 class _CountCard extends StatelessWidget {
@@ -415,6 +417,10 @@ class _Detail extends StatelessWidget {
           if ('${r['out_place'] ?? ''}'.isNotEmpty) InfoRow('Punch-out place', '${r['out_place']}'),
           InfoRow('Location rule', {'OFFICE': 'Office', 'FIELD': 'Field', 'OFF': 'Off'}['${r['location_rule']}'] ?? 'Office'),
           if (r['distance_m'] != null) InfoRow('Distance from office', '${r['distance_m']} m'),
+          if (r['offline'] == true)
+            InfoRow('Offline punch', r['offline_review'] == true
+                ? 'Saved on the phone and sent more than 24 hours later. Please review.'
+                : 'Saved on the phone without internet and sent later. Punch time is the phone time.'),
           if (r['in_lat'] != null) InfoRow('Coordinates', '${r['in_lat']}, ${r['in_lon']}'),
           if (r['corrected'] == true || r['correction'] != null) InfoRow('Correction', 'Approved correction applied'),
           const SizedBox(height: 12),

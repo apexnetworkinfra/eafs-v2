@@ -149,4 +149,4 @@ class DashboardTests(unittest.TestCase):
         with psycopg.connect(url) as c:
             self.assertEqual(c.execute('SELECT id,created_at FROM employees').fetchone(),row)
             self.assertIsNone(c.execute('SELECT home_branch FROM employees').fetchone()[0])
-            self.assertEqual(c.execute('SELECT max(version) FROM schema_migrations').fetchone()[0],20)
+            self.assertEqual(c.execute('SELECT max(version) FROM schema_migrations').fetchone()[0],21)

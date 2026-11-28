@@ -102,8 +102,13 @@ def daily_data(conn,actor,day,branch=None,q='',employee_id=None,include_inactive
     if ids:
         for p in conn.execute('SELECT attendance_id,kind,place FROM attendance_places WHERE attendance_id = ANY(%s)',(ids,)):
             places[(p['attendance_id'],p['kind'])]=p['place']
+    offline={}
+    if ids:
+        for o in conn.execute("SELECT attendance_id,bool_or(received_at-captured_at>interval '24 hours') AS review FROM attendance_offline WHERE attendance_id = ANY(%s) GROUP BY attendance_id",(ids,)):
+            offline[o['attendance_id']]=o['review']
     for r in rows:
         r['in_place']=places.get((r.get('attendance_id'),'IN'));r['out_place']=places.get((r.get('attendance_id'),'OUT'))
+        r['offline']=r.get('attendance_id') in offline;r['offline_review']=bool(offline.get(r.get('attendance_id')))
     return sorted(rows,key=lambda x:(x['employee_name'].lower(),str(x['employee_id'])))
 
 def summary(rows):

@@ -4,7 +4,7 @@ import io
 import json
 import os
 import warnings
-from datetime import datetime
+from datetime import timedelta, datetime
 from pathlib import Path
 from typing import Annotated, Literal
 from uuid import UUID, uuid4
@@ -42,18 +42,35 @@ class Location(Input):
     age_ms: Annotated[StrictInt, Field(ge=0, le=30000)]
     precision: Literal["PRECISE", "APPROXIMATE"]
 
+OFFLINE_MAX_AGE=timedelta(days=7)      # older offline punches are refused
+OFFLINE_REVIEW_AFTER=timedelta(hours=24)  # held longer than this: flagged for admin review
+
 class PunchIn(Input):
     selfie_upload_id: UUID
+    captured_at: datetime|None = None   # set only when the phone saved the punch offline
     location: Location|None = None   # optional only for employees whose location rule is OFF
     place: str|None = Field(default=None, max_length=200)
 
 class PunchOut(Input):
+    captured_at: datetime|None = None
     location: Location|None = None
     place: str|None = Field(default=None, max_length=200)
 
 def location_rule(conn, employee_id):
     row=conn.execute("SELECT location_rule FROM employees WHERE id=%s",(employee_id,)).fetchone()
     return (row or {}).get("location_rule") or "OFFICE"
+
+def punch_time(conn, captured_at):
+    """Server time for live punches; the phone's capture time for offline punches (bounded)."""
+    now=server_clock(conn)
+    if captured_at is None:return now,False
+    if captured_at.tzinfo is None:fail(422,"CAPTURED_AT_TIMEZONE","Offline punch time must include a timezone")
+    if captured_at>now+timedelta(minutes=2):fail(422,"CAPTURED_AT_FUTURE","Phone time is ahead of the server. Correct the phone's date and time.")
+    if now-captured_at>OFFLINE_MAX_AGE:fail(422,"OFFLINE_TOO_OLD","This offline punch is older than 7 days. Ask HR for a correction.")
+    return captured_at,True
+
+def save_offline(conn, attendance_id, kind, captured_at):
+    conn.execute("INSERT INTO attendance_offline(attendance_id,kind,captured_at) VALUES(%s,%s,%s) ON CONFLICT DO NOTHING",(attendance_id,kind,captured_at))
 
 def save_place(conn, attendance_id, kind, place):
     place=(place or "").strip()
@@ -122,7 +139,9 @@ def view(conn, attendance_id, actor):
     row=conn.execute("""SELECT a.id,a.employee_id,e.name AS employee_name,a.punched_in_at,a.punched_out_at,
        a.in_lat,a.in_lon,a.out_lat,a.out_lon,a.in_location,a.out_location,a.capture_version,a.location_exempt,
        (SELECT p.place FROM attendance_places p WHERE p.attendance_id=a.id AND p.kind='IN') AS in_place,
-       (SELECT p.place FROM attendance_places p WHERE p.attendance_id=a.id AND p.kind='OUT') AS out_place,a.branch_id,e.employee_code,b.name AS branch_name,a.shift_start_at,a.shift_end_at,a.shift_label,COALESCE(a.attendance_date,(a.punched_in_at AT TIME ZONE 'Asia/Kolkata')::date) AS attendance_date,COALESCE(a.attendance_timezone,'Asia/Kolkata') AS timezone,
+       (SELECT p.place FROM attendance_places p WHERE p.attendance_id=a.id AND p.kind='OUT') AS out_place,
+       EXISTS(SELECT 1 FROM attendance_offline o WHERE o.attendance_id=a.id) AS offline,
+       EXISTS(SELECT 1 FROM attendance_offline o WHERE o.attendance_id=a.id AND o.received_at-o.captured_at>interval '24 hours') AS offline_review,a.branch_id,e.employee_code,b.name AS branch_name,a.shift_start_at,a.shift_end_at,a.shift_label,COALESCE(a.attendance_date,(a.punched_in_at AT TIME ZONE 'Asia/Kolkata')::date) AS attendance_date,COALESCE(a.attendance_timezone,'Asia/Kolkata') AS timezone,
        r.id AS report_id FROM attendance a JOIN employees e ON e.id=a.employee_id LEFT JOIN branches b ON b.id=a.branch_id
        LEFT JOIN duty_reports r ON r.attendance_id=a.id WHERE a.id=%s""", (attendance_id,)).fetchone()
     if not row or (actor["role"]=="EMPLOYEE" and row["employee_id"]!=actor["id"]) or (row and actor["role"]=="LOCATION_ADMIN" and row["branch_id"]!=actor.get("branch_id")):
@@ -240,7 +259,7 @@ def punch_in(body: PunchIn,idempotency_key: UUID=Header(),actor=Depends(current_
         if old:return old
         if conn.execute("SELECT id FROM attendance WHERE employee_id=%s AND punched_out_at IS NULL AND NOT administratively_closed",(actor["id"],)).fetchone():
             fail(409,"ACTIVE_ATTENDANCE_EXISTS","You have already punched in")
-        stamp=server_clock(conn);zone=timezone_for(conn,person['branch_id']);day=attendance_shift_day(conn,actor['id'],stamp,zone,person['branch_id'])
+        stamp,offline=punch_time(conn,body.captured_at);zone=timezone_for(conn,person['branch_id']);day=attendance_shift_day(conn,actor['id'],stamp,zone,person['branch_id'])
         unpaid_period(conn,actor['id'],day)
         if conn.execute("SELECT 1 FROM attendance WHERE employee_id=%s AND COALESCE(attendance_date,(punched_in_at AT TIME ZONE 'Asia/Kolkata')::date)=%s UNION ALL SELECT 1 FROM attendance_manual WHERE employee_id=%s AND attendance_date=%s",(actor['id'],day,actor['id'],day)).fetchone():
             fail(409,'ATTENDANCE_DAY_COMPLETE','Attendance is already recorded for this day')
@@ -256,6 +275,7 @@ def punch_in(body: PunchIn,idempotency_key: UUID=Header(),actor=Depends(current_
         row=conn.execute("""INSERT INTO attendance(employee_id,punched_in_at,selfie_storage_key,selfie_upload_id,in_lat,in_lon,in_location,attendance_date,attendance_timezone,shift_start_at,shift_end_at,shift_label,location_exempt)
           VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING id""",(actor["id"],stamp,photo["storage_key"],photo["id"],loc["latitude"] if loc else None,loc["longitude"] if loc else None,Jsonb(loc) if loc else None,day,zone,shift.get("starts_at"),shift.get("ends_at"),shift.get("label"),exempt)).fetchone()
         save_place(conn,row["id"],"IN",body.place)
+        if offline:save_offline(conn,row["id"],"IN",stamp)
         command_id=uuid4();event(conn,actor,row["id"],"PUNCH_IN",stamp,command_id,loc)
         return record_command(conn,actor,"PUNCH_IN",idempotency_key,fingerprint,view(conn,row["id"],person),command_id)
 
@@ -276,7 +296,8 @@ def punch_out(attendance_id: UUID,body: PunchOut,idempotency_key: UUID=Header(),
         if old:return old
         row=own_open(conn,attendance_id,person)
         unpaid_period(conn,person['id'],row['attendance_date'])
-        stamp=conn.execute("SELECT clock_timestamp() AS t").fetchone()["t"]
+        stamp,offline=punch_time(conn,body.captured_at)
+        if stamp<row["punched_in_at"]:fail(422,"PUNCH_OUT_BEFORE_IN","Punch out time is before punch in. Check the phone's date and time.")
         if row.get("location_exempt"):loc=None
         elif body.location is None:fail(422,"LOCATION_REQUIRED","Turn on location to punch out")
         else:loc=body.location.model_dump()
@@ -286,6 +307,7 @@ def punch_out(attendance_id: UUID,body: PunchOut,idempotency_key: UUID=Header(),
         conn.execute("UPDATE attendance SET punched_out_at=%s,out_lat=%s,out_lon=%s,out_location=%s WHERE id=%s",
             (stamp,loc["latitude"] if loc else None,loc["longitude"] if loc else None,Jsonb(loc) if loc else None,attendance_id))
         save_place(conn,attendance_id,"OUT",body.place)
+        if offline:save_offline(conn,attendance_id,"OUT",stamp)
         command_id=uuid4();event(conn,actor,attendance_id,"PUNCH_OUT",stamp,command_id,loc)
         return record_command(conn,actor,"PUNCH_OUT",idempotency_key,fingerprint,view(conn,attendance_id,person),command_id,status=200)
 

@@ -298,4 +298,4 @@ class TaskTests(unittest.TestCase):
             self.assertEqual(conn.execute('SELECT workflow_version,engineer_name FROM work_updates').fetchone(),(0,None))
             self.assertEqual(conn.execute('SELECT id,storage_key,task_upload_id FROM media').fetchone(),(photo,'legacy-private.jpg',None))
             self.assertEqual(conn.execute('SELECT count(*) FROM task_events').fetchone()[0],0)
-            self.assertEqual(conn.execute('SELECT version FROM schema_migrations ORDER BY version').fetchall(),[(1,),(2,),(3,),(4,),(5,),(6,),(7,),(8,),(9,),(10,),(11,),(12,),(13,),(14,),(15,),(16,),(17,),(18,),(19,),(20,)])
+            self.assertEqual(conn.execute('SELECT version FROM schema_migrations ORDER BY version').fetchall(),[(1,),(2,),(3,),(4,),(5,),(6,),(7,),(8,),(9,),(10,),(11,),(12,),(13,),(14,),(15,),(16,),(17,),(18,),(19,),(20,),(21,)])

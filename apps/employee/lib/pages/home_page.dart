@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:eafs_core/eafs_core.dart';
 import 'package:flutter/material.dart';
 
+import '../services/offline_queue.dart';
 import '../services/punch_service.dart';
 
 /// Employee home (approved design "round Punch In"): shift + live clock, the big round
@@ -17,8 +18,11 @@ class HomePage extends StatefulWidget {
   State<HomePage> createState() => _HomePageState();
 }
 
-class _HomePageState extends State<HomePage> {
+class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   late final PunchService _punch = PunchService(widget.session.api);
+  late final OfflinePunchQueue _queue = OfflinePunchQueue(widget.session.api);
+  List<PendingPunch> _pending = const [];
+  int _ticks = 0;
   Map<String, dynamic>? _today;
   List<Map<String, dynamic>> _history = const [];
   Object? _error;
@@ -29,19 +33,49 @@ class _HomePageState extends State<HomePage> {
   @override
   void initState() {
     super.initState();
-    _load();
+    WidgetsBinding.instance.addObserver(this);
+    _syncPending();
     _clock = Timer.periodic(const Duration(seconds: 1), (_) {
-      if (mounted) setState(() {});
+      if (!mounted) return;
+      setState(() {});
+      if (++_ticks % 60 == 0 && _pending.any((p) => p.error == null)) _syncPending();
     });
   }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _clock?.cancel();
     super.dispose();
   }
 
-  String get _state => '${_today?['state'] ?? 'NOT_PUNCHED_IN'}';
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) _syncPending();
+  }
+
+  /// Sends punches saved offline (if any), then reloads today's status.
+  Future<void> _syncPending() async {
+    final sent = await _queue.sync();
+    final left = await _queue.items();
+    if (mounted) setState(() => _pending = left);
+    if (sent > 0 && mounted) showMessage(context, sent == 1 ? 'Offline punch sent.' : '$sent offline punches sent.');
+    await _load();
+  }
+
+  PendingPunch? get _pendingIn {
+    final ins = _pending.where((p) => p.kind == 'IN' && p.error == null);
+    return ins.isEmpty ? null : ins.last;
+  }
+
+  bool get _pendingOut => _pending.any((p) => p.kind == 'OUT' && p.error == null);
+
+  /// Server state, overridden by punches still waiting on the phone.
+  String get _state {
+    if (_pendingOut) return 'COMPLETED';
+    if (_pendingIn != null) return 'OPEN';
+    return '${_today?['state'] ?? 'NOT_PUNCHED_IN'}';
+  }
   bool get _locationOff => _today?['location_rule'] == 'OFF';
   Map<String, dynamic>? get _open =>
       _today?['attendance'] == null ? null : Map<String, dynamic>.from(_today!['attendance'] as Map);
@@ -88,7 +122,19 @@ class _HomePageState extends State<HomePage> {
         place = await _punch.placeName(location);
       }
       setState(() => _step = 'Punching in…');
-      await _punch.punchIn(selfie, location, place: place);
+      final at = DateTime.now();
+      try {
+        await _punch.punchIn(selfie, location, place: place);
+      } on EafsApiException catch (e) {
+        if (e.statusCode != 0) rethrow;
+        await _queue.addPunchIn(selfie, location, place, at);
+        final left = await _queue.items();
+        if (mounted) {
+          setState(() => _pending = left);
+          showMessage(context, 'No internet. Punch in saved at ${fmtTime(at)} and will be sent automatically.');
+        }
+        return;
+      }
       if (mounted) showMessage(context, 'Punched in at ${fmtTime(DateTime.now())}. Have a good day!');
       await _load();
     } catch (e) {
@@ -105,7 +151,8 @@ class _HomePageState extends State<HomePage> {
 
   Future<void> _punchOut() async {
     final open = _open;
-    if (open == null) return;
+    final waitingIn = _pendingIn;
+    if (open == null && waitingIn == null) return;
     final ok = await showDialog<bool>(
       context: context,
       builder: (_) => AlertDialog(
@@ -121,7 +168,7 @@ class _HomePageState extends State<HomePage> {
       ),
     );
     if (ok != true) return;
-    final exempt = open['location_exempt'] == true;
+    final exempt = open != null ? open['location_exempt'] == true : waitingIn!.location == null;
     setState(() {
       _busy = true;
       _step = exempt ? 'Punching out…' : 'Checking location…';
@@ -134,7 +181,29 @@ class _HomePageState extends State<HomePage> {
         place = await _punch.placeName(location);
       }
       setState(() => _step = 'Punching out…');
-      await _punch.punchOut('${open['id']}', location, place: place);
+      final at = DateTime.now();
+      var saved = false;
+      if (open == null) {
+        await _queue.addPunchOut(null, location, place, at);
+        saved = true;
+      } else {
+        try {
+          await _punch.punchOut('${open['id']}', location, place: place);
+        } on EafsApiException catch (e) {
+          if (e.statusCode != 0) rethrow;
+          await _queue.addPunchOut('${open['id']}', location, place, at);
+          saved = true;
+        }
+      }
+      if (saved) {
+        final left = await _queue.items();
+        if (mounted) {
+          setState(() => _pending = left);
+          showMessage(context, 'Punch out saved at ${fmtTime(at)} and will be sent automatically.');
+        }
+        await _syncPending();
+        return;
+      }
       if (mounted) showMessage(context, 'Punched out at ${fmtTime(DateTime.now())}. See you tomorrow!');
       await _load();
     } catch (e) {
@@ -156,8 +225,9 @@ class _HomePageState extends State<HomePage> {
     final now = DateTime.now();
     final record = _record;
     final shift = _today?['shift'] == null ? null : Map<String, dynamic>.from(_today!['shift'] as Map);
-    final inAt = parseDate(record?['punched_in_at']);
-    final outAt = parseDate(record?['punched_out_at']);
+    final waitingOut = _pending.where((p) => p.kind == 'OUT' && p.error == null);
+    final inAt = parseDate(record?['punched_in_at']) ?? _pendingIn?.capturedAt.toLocal();
+    final outAt = parseDate(record?['punched_out_at']) ?? (waitingOut.isEmpty ? null : waitingOut.last.capturedAt.toLocal());
     final worked = inAt == null ? Duration.zero : (outAt ?? now).difference(inAt);
     final dayOff = _today?['day_off'] == true;
     final label = TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, letterSpacing: .7, color: c.muted);
@@ -179,7 +249,19 @@ class _HomePageState extends State<HomePage> {
           const GwLogo(size: 44),
         ]),
         const SizedBox(height: 20),
-        if (_error != null)
+        if (_pending.isNotEmpty) ...[
+          _OfflineBanner(
+            pending: _pending,
+            onSend: _syncPending,
+            onRemove: (id) async {
+              await _queue.discard(id);
+              final left = await _queue.items();
+              if (mounted) setState(() => _pending = left);
+            },
+          ),
+          const SizedBox(height: 12),
+        ],
+        if (_error != null && _pending.isEmpty)
           EafsCard(
             child: Row(children: [
               Icon(Icons.cloud_off_outlined, color: GwTone.danger.fg(context)),
@@ -442,4 +524,52 @@ class _QuickTile extends StatelessWidget {
           Expanded(child: Text(label, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13))),
         ]),
       );
+}
+
+/// Punches saved on the phone without internet, sent automatically when online.
+class _OfflineBanner extends StatelessWidget {
+  const _OfflineBanner({required this.pending, required this.onSend, required this.onRemove});
+  final List<PendingPunch> pending;
+  final VoidCallback onSend;
+  final void Function(String id) onRemove;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.gw;
+    final waiting = pending.where((p) => p.error == null).toList();
+    final failed = pending.where((p) => p.error != null).toList();
+    return EafsCard(
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        if (waiting.isNotEmpty)
+          Row(children: [
+            GwIconTile(Icons.cloud_upload_outlined, tone: GwTone.warning),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(waiting.length == 1 ? '1 punch saved offline' : '${waiting.length} punches saved offline',
+                    style: const TextStyle(fontWeight: FontWeight.w600)),
+                Text('Sent automatically when the internet is back. Your punch time is kept.',
+                    style: TextStyle(fontSize: 12.5, color: c.muted)),
+              ]),
+            ),
+            TextButton(onPressed: onSend, child: const Text('Send now')),
+          ]),
+        for (final f in failed) ...[
+          if (waiting.isNotEmpty) const Divider(height: 20),
+          Row(children: [
+            GwIconTile(Icons.error_outline, tone: GwTone.danger),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text('Punch ${f.kind == 'IN' ? 'in' : 'out'} at ${fmtTime(f.capturedAt.toLocal())} was not accepted',
+                    style: const TextStyle(fontWeight: FontWeight.w600)),
+                Text('${f.error}', style: TextStyle(fontSize: 12.5, color: c.muted)),
+              ]),
+            ),
+            TextButton(onPressed: () => onRemove(f.id), child: const Text('Remove')),
+          ]),
+        ],
+      ]),
+    );
+  }
 }
