@@ -64,5 +64,5 @@ class ArchivedAccountTests(unittest.TestCase):
             self.assertEqual(c.execute('SELECT active,branch_id FROM employees WHERE id=%s',(person,)).fetchone(),(False,None))
             self.assertEqual(attendance_snapshot(c,original_columns)[1],before)
             self.assertEqual(c.execute("SELECT administratively_closed FROM attendance").fetchall(),[(False,)])
-            self.assertEqual(c.execute('SELECT max(version) FROM schema_migrations').fetchone()[0],22)
+            self.assertEqual(c.execute('SELECT max(version) FROM schema_migrations').fetchone()[0],23)
             self.assertEqual(c.execute('SELECT count(*) FROM branches').fetchone()[0],0)

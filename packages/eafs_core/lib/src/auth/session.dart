@@ -42,6 +42,9 @@ class EafsSession extends ChangeNotifier {
   EafsUser? user;
   bool restoring = true;
 
+  /// Runs before sign-out (for example to stop push notifications on this phone).
+  Future<void> Function()? beforeLogout;
+
   /// Restore a saved session on app start.
   Future<void> restore() async {
     try {
@@ -72,6 +75,12 @@ class EafsSession extends ChangeNotifier {
   }
 
   Future<void> logout() async {
+    try {
+      await beforeLogout?.call();
+    } catch (_) {
+      // Best effort.
+    }
+    beforeLogout = null;
     try {
       await api.post('/api/v1/auth/logout');
     } catch (_) {

@@ -31,6 +31,8 @@ if not os.environ.get('ANDROID_KEYSTORE_PATH'):
     print('WARNING: no permanent signing key in GitHub Secrets; using a temporary key')
     block = block.split('    signingConfigs {')[0].rstrip()
 s = s.replace('android {', block, 1)
+# Firebase push needs Android 6.0 (API 23) or newer.
+s = re.sub(r'minSdk = flutter\.minSdkVersion', 'minSdk = maxOf(flutter.minSdkVersion, 23)', s)
 if os.environ.get('ANDROID_KEYSTORE_PATH'):
   s, n = re.subn(r'signingConfig = signingConfigs\.getByName\("debug"\)', 'signingConfig = signingConfigs.getByName("grazetech")', s)
   assert n == 1, 'release signing line not found'

@@ -96,6 +96,10 @@ jobs:
           fi
       - name: Keep app id, skip release lint, sign with the permanent Grazetech key
         run: python3 ../../deployment/android/patch_gradle.py android/app/build.gradle.kts in.grazetech.eafs_employee
+      - name: Firebase push settings (from the GOOGLE_SERVICES_JSON secret, if set)
+        env:
+          GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
+        run: python3 ../../deployment/android/firebase_values.py in.grazetech.eafs_employee
       - name: Inter font (SIL OFL; not stored in git)
         working-directory: packages/eafs_core
         run: |
@@ -163,6 +167,10 @@ jobs:
           fi
       - name: Keep app id, skip release lint, sign with the permanent Grazetech key
         run: python3 ../../deployment/android/patch_gradle.py android/app/build.gradle.kts in.grazetech.eafs_admin
+      - name: Firebase push settings (from the GOOGLE_SERVICES_JSON secret, if set)
+        env:
+          GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
+        run: python3 ../../deployment/android/firebase_values.py in.grazetech.eafs_admin
       - name: Inter font (SIL OFL; not stored in git)
         working-directory: packages/eafs_core
         run: |

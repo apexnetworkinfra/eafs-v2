@@ -36,6 +36,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _syncPending();
+    GwPush.start(widget.session, app: 'EMPLOYEE');
+    GwPush.received.addListener(_onPush);
     _clock = Timer.periodic(const Duration(seconds: 1), (_) {
       if (!mounted) return;
       setState(() {});
@@ -46,6 +48,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    GwPush.received.removeListener(_onPush);
     _clock?.cancel();
     super.dispose();
   }
@@ -53,6 +56,10 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) _syncPending();
+  }
+
+  void _onPush() {
+    if (mounted) setState(() => _feedTick++);
   }
 
   /// Sends punches saved offline (if any), then reloads today's status.

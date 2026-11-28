@@ -10,6 +10,7 @@ import 'pages/employees_page.dart';
 import 'pages/hr_accounts_page.dart';
 import 'pages/joining_page.dart';
 import 'pages/live_attendance_page.dart';
+import 'pages/settings_page.dart';
 
 class AdminModule {
   const AdminModule(this.label, this.icon, this.group, {this.managerOnly = false});
@@ -60,6 +61,12 @@ class AdminShell extends StatefulWidget {
 class _AdminShellState extends State<AdminShell> {
   String _current = 'Dashboard';
 
+  @override
+  void initState() {
+    super.initState();
+    GwPush.start(widget.session, app: 'ADMIN');
+  }
+
   EafsUser get _user => widget.session.user!;
   List<AdminModule> get _modules => adminModules.where((m) => !m.managerOnly || _user.isManager).toList();
   AdminModule get _module => _modules.firstWhere((m) => m.label == _current, orElse: () => _modules.first);
@@ -77,6 +84,7 @@ class _AdminShellState extends State<AdminShell> {
       'New Joining' => JoiningPage(session: s),
       'Announcements' => AdminAnnouncementsPage(session: s),
       'Holidays' => AdminHolidaysPage(session: s),
+      'Settings' => SettingsPage(session: s),
       _ => ComingSoonPage(module: module.label, icon: module.icon),
     };
   }
