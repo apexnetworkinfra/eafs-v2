@@ -95,7 +95,7 @@ def submit(body:Report,response:Response,key:UUID=Header(alias='Idempotency-Key'
          VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING *""",(user['id'],person['name'],person['employee_code'],person['mobile'],person['email'],person['branch_id'],person['branch_name'],stamp,day,zone,body.issue,body.resolution,body.next_visit,body.resolution_status,key,fingerprint,
            2 if body.details else 1,Jsonb(body.details.model_dump() if body.details else {}),person['branch_address'])).fetchone()
         event(conn,user,'SUBMITTED',{'reference':row['reference'],'employee_code':row['employee_code'],'resolution_status':row['resolution_status']},row['id'],row['branch_id']);audit(conn,user['id'],'SIMPLE_SERVICE_REPORT_SUBMITTED',row['id'])
-        row.pop('request_key');row.pop('request_fingerprint');return row
+        row.pop('request_key');row.pop('request_fingerprint');row['signed_copies']=0;return row
 
 @router.get('')
 def listing(employee_id:UUID|None=None,start:date|None=None,end:date|None=None,status:Status|None=None,branch_id:UUID|None=None,q:str=Query('',max_length=150),offset:int=Query(0,ge=0),limit:int=Query(25,ge=1,le=100),actor=Depends(current_employee)):
