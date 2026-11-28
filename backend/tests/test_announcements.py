@@ -12,6 +12,9 @@ class AnnouncementsAndBirthdays(unittest.TestCase):
     login = base.AttendanceTests.login
     headers = base.AttendanceTests.headers
     create = base.AttendanceTests.create
+    update = base.AttendanceTests.update
+    branch = base.AttendanceTests.branch
+    post = base.AttendanceTests.post
 
     def inbox(self, token):
         r = self.client.get('/api/v1/notifications', headers=self.headers(token))
