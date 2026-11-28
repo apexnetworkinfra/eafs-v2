@@ -5,6 +5,7 @@ import 'pages/announcements_page.dart';
 import 'pages/branches_page.dart';
 import 'pages/holidays_page.dart';
 import 'pages/coming_soon_page.dart';
+import 'pages/corrections_leave_page.dart';
 import 'pages/dashboard_page.dart';
 import 'pages/employees_page.dart';
 import 'pages/hr_accounts_page.dart';
@@ -62,18 +63,42 @@ class AdminShell extends StatefulWidget {
 
 class _AdminShellState extends State<AdminShell> {
   String _current = 'Dashboard';
+  int _pending = 0; // leave + corrections waiting: badge on the Approvals tab
 
   @override
   void initState() {
     super.initState();
     GwPush.start(widget.session, app: 'ADMIN');
+    leaveChanged.addListener(_refreshPending);
+    _refreshPending();
+  }
+
+  @override
+  void dispose() {
+    leaveChanged.removeListener(_refreshPending);
+    super.dispose();
+  }
+
+  Future<void> _refreshPending() async {
+    final api = widget.session.api;
+    var total = 0;
+    try {
+      total += ((await api.get('/api/v1/leave/requests', query: {'status': 'PENDING', 'limit': '1'}) as Map)['pending_count'] as num).toInt();
+    } catch (_) {}
+    try {
+      total += ((await api.get('/api/v1/corrections', query: {'status': 'PENDING', 'limit': '100'}) as Map)['records'] as List).length;
+    } catch (_) {}
+    if (mounted && total != _pending) setState(() => _pending = total);
   }
 
   EafsUser get _user => widget.session.user!;
   List<AdminModule> get _modules => adminModules.where((m) => !m.managerOnly || _user.isManager).toList();
   AdminModule get _module => _modules.firstWhere((m) => m.label == _current, orElse: () => _modules.first);
 
-  void _open(String label) => setState(() => _current = label);
+  void _open(String label) {
+    setState(() => _current = label);
+    _refreshPending();
+  }
 
   Widget _page(AdminModule module) {
     final s = widget.session;
@@ -88,6 +113,7 @@ class _AdminShellState extends State<AdminShell> {
       'Holidays' => AdminHolidaysPage(session: s),
       'Settings' => SettingsPage(session: s),
       'Service Reports' => ServiceReportsPage(session: s),
+      'Corrections & Leave' => CorrectionsLeavePage(session: s, onChanged: _refreshPending),
       _ => ComingSoonPage(module: module.label, icon: module.icon),
     };
   }
@@ -255,12 +281,16 @@ class _AdminShellState extends State<AdminShell> {
       bottomNavigationBar: NavigationBar(
         selectedIndex: _tabIndex,
         onDestinationSelected: (i) => i == 4 ? _open('__more__') : _open(keys[i]),
-        destinations: const [
-          NavigationDestination(icon: Icon(Icons.home_outlined), selectedIcon: Icon(Icons.home_rounded), label: 'Home'),
-          NavigationDestination(icon: Icon(Icons.monitor_heart_outlined), selectedIcon: Icon(Icons.monitor_heart), label: 'Live'),
-          NavigationDestination(icon: Icon(Icons.groups_outlined), selectedIcon: Icon(Icons.groups), label: 'Employees'),
-          NavigationDestination(icon: Icon(Icons.fact_check_outlined), selectedIcon: Icon(Icons.fact_check), label: 'Approvals'),
-          NavigationDestination(icon: Icon(Icons.menu_rounded), label: 'More'),
+        destinations: [
+          const NavigationDestination(icon: Icon(Icons.home_outlined), selectedIcon: Icon(Icons.home_rounded), label: 'Home'),
+          const NavigationDestination(icon: Icon(Icons.monitor_heart_outlined), selectedIcon: Icon(Icons.monitor_heart), label: 'Live'),
+          const NavigationDestination(icon: Icon(Icons.groups_outlined), selectedIcon: Icon(Icons.groups), label: 'Employees'),
+          NavigationDestination(
+            icon: Badge(isLabelVisible: _pending > 0, label: Text('$_pending'), child: const Icon(Icons.fact_check_outlined)),
+            selectedIcon: Badge(isLabelVisible: _pending > 0, label: Text('$_pending'), child: const Icon(Icons.fact_check)),
+            label: 'Approvals',
+          ),
+          const NavigationDestination(icon: Icon(Icons.menu_rounded), label: 'More'),
         ],
       ),
     );

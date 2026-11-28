@@ -91,6 +91,10 @@ class _EmployeeDetailPageState extends State<EmployeeDetailPage> {
                 _LocationRuleCard(session: widget.session, employeeId: '${widget.employee['id']}'),
                 const SizedBox(height: 16),
                 _BirthDateCard(session: widget.session, employeeId: '${widget.employee['id']}'),
+                const SizedBox(height: 16),
+                if (person['role'] == null || person['role'] == 'EMPLOYEE')
+                  EmployeeLeaveCard(
+                      api: widget.session.api, employeeId: '${widget.employee['id']}', canAdjust: widget.session.user?.isManager ?? false),
                 const SizedBox(height: EafsSpace.xl),
               ],
               EafsCard(

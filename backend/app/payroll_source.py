@@ -28,6 +28,8 @@ def calculate(conn,employee,period):
     shifts=conn.execute('SELECT * FROM attendance_shift_assignments WHERE employee_id=%s AND attendance_date BETWEEN %s AND %s AND active',(employee,period,end)).fetchall()
     late=conn.execute('SELECT attendance_date,bool_or(punched_in_at>shift_start_at) AS late FROM attendance WHERE employee_id=%s AND attendance_date BETWEEN %s AND %s GROUP BY attendance_date',(employee,period,end)).fetchall()
     corrections=conn.execute('SELECT attendance_date,new_state FROM effective_attendance_adjustments WHERE employee_id=%s AND attendance_date BETWEEN %s AND %s',(employee,period,end)).fetchall()
+    from .leave import approved_between
+    leaves=approved_between(conn,employee,period,end)
     context=ScheduleContext(conn,period,end);branch_names={str(r['id']):r['name'] for r in conn.execute('SELECT id,name FROM branches')};days=[];day=period
     while day<=end:
         if joining and day<joining:day+=timedelta(days=1);continue
@@ -42,14 +44,21 @@ def calculate(conn,employee,period):
         off=day.weekday() in (weekly[0]['weekdays'] if weekly else [6]) or any(h['attendance_date']==day and h['branch_id']==branch and h['kind']=='WEEKLY_OFF' for h in context.days)
         assigned=any(s['attendance_date']==day and s['ends_at']<=now for s in shifts)
         state=record['state'] if record else ('FUTURE' if day>today else 'ABSENT' if off or holiday or assigned else 'UNCLASSIFIED')
+        # Approved CL/SL/EL counts as paid on working days (not Sundays/holidays), like attendance does.
+        leave=next((l for l in leaves if l['start_date']<=day<=l['end_date']),None) if not (off or holiday) else None
+        leave_us=0 if not leave else 14400000000 if leave['half']!='NONE' else 28800000000
+        if leave and record and record['state'] in ('FULL_DAY','COMPLETED','OPEN') and leave['half']=='NONE':leave_us=0  # worked anyway: pay the work once
+        if leave_us and (not record or record['state']=='LEAVE'):state='PAID_LEAVE'
         rate=next((r for r in rates if r['effective_from']<=day),None);policy=next((r for r in policies if r['effective_from']<=day),None)
         policy_value=({'weekly_off_paid':policy['weekly_off_paid'],'holiday_paid':policy['holiday_paid'],'overlap_confirmed':policy['overlap_confirmed']} if policy else None)
-        value=calculate_day(state=state,rate=rate['daily_rate'] if rate else None,working_us=record['working_duration_microseconds'] if record else None,payable_us=record['payable_duration_microseconds'] if record else None,weekly_off=off,holiday=holiday,policy=policy_value)
+        value=calculate_day(state=state,rate=rate['daily_rate'] if rate else None,working_us=record['working_duration_microseconds'] if record else None,payable_us=record['payable_duration_microseconds'] if record else None,weekly_off=off,holiday=holiday,policy=policy_value,paid_leave_us=leave_us)
         correction=next((r for r in corrections if r['attendance_date']==day),None)
         is_late=correction['new_state'].get('late_status')=='LATE' if correction else any(r['attendance_date']==day and r['late'] for r in late)
+        if leave:value.update(leave_kind=leave['kind'],paid_leave_days=str(Decimal(leave_us)/Decimal(28800000000)))  # only when present: old snapshots keep their hash
         value.update(date=str(day),branch_name=branch_names.get(str(branch),'Not configured'),branch_id=str(branch) if branch else None,rate=str(rate['daily_rate']) if rate else None,rate_id=str(rate['id']) if rate else None,policy=encode(policy) if policy else None,late=is_late,evidence=encode(record))
         issues.extend(str(day)+': '+e for e in value['issues']);days.append(value);day+=timedelta(days=1)
     summary={key:sum(d['state']==state for d in days) for key,state in [('full_days','FULL_DAY'),('half_days','HALF_DAY'),('leave_days','LEAVE')]}
+    if leaves:summary['paid_leave_days']=str(sum((Decimal(d.get('paid_leave_days','0')) for d in days),Decimal(0)))
     summary.update(late_days=sum(d['late'] for d in days),worked_hours=str(sum((Decimal(d['worked_hours'] or '0') for d in days),Decimal(0))),payable_hours=str(sum((Decimal(d['payable_hours']) for d in days),Decimal(0))))
     for category in ('WEEKLY_OFF','HOLIDAY'):
         key=category.lower();summary[key+'_days']=sum(d[key] for d in days)

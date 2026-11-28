@@ -38,6 +38,7 @@ def day_status(row,day,today,now):
     state=row.get('state');off=row.get('day_off');source=row.get('source')
     if source=='MANUAL':
         return {'FULL_DAY':'PRESENT','HALF_DAY':'HALF_DAY','LEAVE':'ON_LEAVE'}.get(row.get('manual_status'),'PRESENT')
+    if source=='LEAVE':return 'ON_LEAVE'
     if source=='PUNCH':
         if off:return 'OFF_DAY_WORK'
         if state=='OPEN':return 'WORKING' if day>=today else 'INCOMPLETE'
@@ -78,6 +79,8 @@ def daily_data(conn,actor,day,branch=None,q='',employee_id=None,include_inactive
     stamp=server_clock(conn);rows=[];zones={}
     geo={r['id']:r for r in conn.execute('SELECT id,latitude,longitude,geofence_m FROM branches')}
     rules={r['id']:r['location_rule'] for r in conn.execute('SELECT id,location_rule FROM employees')}
+    from .leave import approved_on
+    leaves=approved_on(conn,day,list(roster)) if roster else {}
     for id,p in roster.items():
         if p['branch_id'] not in zones:zones[p['branch_id']]=timezone_for(conn,p['branch_id'])
         off=scheduling.off(id,p['branch_id'],day)
@@ -95,6 +98,11 @@ def daily_data(conn,actor,day,branch=None,q='',employee_id=None,include_inactive
         elif shift and ((shift['ends_at'] is not None and stamp>=shift['ends_at']) or (shift['ends_at'] is None and day<today)):row['state']='ABSENT'
         else:row['state']='NO_ATTENDANCE'
         overlay(row,latest(conn,id,day))
+        # Approved leave is a read-time overlay: only on working days with no punch, manual entry or correction.
+        lv=leaves.get(id);row['leave']=None
+        if lv and not off:
+            row['leave']={'request_id':lv['id'],'kind':lv['kind'],'half':lv['half']}
+            if row['source']=='NONE':row.update(source='LEAVE',state='LEAVE',late_status='NOT_APPLICABLE')
         row['day_off']=off
         rows.append(add_live_fields(row,geo,day,today,stamp,rules))
     ids=[r['attendance_id'] for r in rows if r.get('attendance_id')]

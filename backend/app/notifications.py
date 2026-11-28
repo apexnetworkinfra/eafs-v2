@@ -46,6 +46,10 @@ def public(conn,row):
      'TASK_REPORT_REJECTED':'A legacy service report was rejected.',
      'HOLIDAY_CHANGED':'The holiday calendar was updated.',
      'ANNOUNCEMENT':'New announcement.',
+     'LEAVE_SUBMITTED':'A leave request needs your decision.',
+     'LEAVE_APPROVED':'Your leave request was approved.',
+     'LEAVE_REJECTED':'Your leave request was rejected.',
+     'LEAVE_CANCELLED':'Your leave request was cancelled.',
     }.get(kind,'A workflow or schedule update is available.')
     if kind=='PAYSLIP_AVAILABLE':
         period=conn.execute("SELECT period FROM payrolls WHERE id=%s AND employee_id=%s AND status='PAID'",(row['reference_id'],row['recipient_id'])).fetchone()
@@ -56,6 +60,12 @@ def public(conn,row):
     elif kind=='HOLIDAY_CHANGED':
         h=conn.execute('SELECT name,holiday_date,active FROM scheduled_holidays WHERE id=%s',(row['reference_id'],)).fetchone()
         if h:message=(f"Holiday: {h['name']} on {h['holiday_date'].strftime('%a %d %b %Y')}." if h['active'] else f"{h['name']} is no longer a holiday.")
+    elif kind.startswith('LEAVE_'):
+        from .leave import describe
+        r=conn.execute('SELECT l.*,e.name FROM leave_requests l JOIN employees e ON e.id=l.employee_id WHERE l.id=%s',(row['reference_id'],)).fetchone()
+        if r:
+            word={'LEAVE_APPROVED':'approved','LEAVE_REJECTED':'rejected','LEAVE_CANCELLED':'cancelled'}.get(kind)
+            message=describe(r,r['name']) if kind=='LEAVE_SUBMITTED' else f"Your leave of {describe(r)} was {word}."
     elif kind in ('BIRTHDAY_TODAY','BIRTHDAY_WISH'):
         p=conn.execute('SELECT name FROM employees WHERE id=%s',(row['reference_id'],)).fetchone()
         name=p['name'] if p else 'a colleague'

@@ -34,6 +34,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   bool _busy = false;
   String _step = '';
   Timer? _clock;
+  Map<String, dynamic>? _leave;
 
   @override
   void initState() {
@@ -42,6 +43,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     _syncPending();
     GwPush.start(widget.session, app: 'EMPLOYEE');
     GwPush.received.addListener(_onPush);
+    leaveChanged.addListener(_loadLeave);
+    _loadLeave();
     _clock = Timer.periodic(const Duration(seconds: 1), (_) {
       if (!mounted) return;
       setState(() {});
@@ -53,6 +56,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     GwPush.received.removeListener(_onPush);
+    leaveChanged.removeListener(_loadLeave);
     _clock?.cancel();
     super.dispose();
   }
@@ -60,6 +64,20 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) _syncPending();
+  }
+
+  Future<void> _loadLeave() async {
+    try {
+      final b = Map<String, dynamic>.from(await widget.session.api.get('/api/v1/leave/me/balance') as Map);
+      if (mounted) setState(() => _leave = b);
+    } catch (_) {
+      // The card shows a dash until the next try.
+    }
+  }
+
+  Future<void> _applyLeave() async {
+    final sent = await showApplyLeaveSheet(context, widget.session.api);
+    if (sent == true && mounted) showMessage(context, 'Leave request sent to HR');
   }
 
   void _onPush() {
@@ -389,7 +407,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           const SizedBox(width: 10),
           Expanded(child: _Stat(label: 'Late marks', value: '$lateDays', sub: 'this month', tone: lateDays > 0 ? GwTone.warning : GwTone.neutral, onTap: widget.openAttendance)),
           const SizedBox(width: 10),
-          Expanded(child: _Stat(label: 'Today', value: inAt == null ? '—' : fmtDuration(worked), sub: _state == 'COMPLETED' ? 'completed' : (inAt == null ? 'not started' : 'working'), tone: GwTone.brand, onTap: widget.openAttendance)),
+          Expanded(child: _Stat(label: 'Leave left', value: _leave == null ? '—' : fmtDays(totalAvailable((_leave!['balances'] as List?) ?? const [])).split(' ').first,
+              sub: _leave == null ? 'days' : 'days this year', tone: GwTone.info, onTap: widget.openLeave)),
         ]),
         const SizedBox(height: 20),
         const Text('Quick actions', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
@@ -402,7 +421,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           crossAxisSpacing: 8,
           childAspectRatio: .78,
           children: [
-            _Action(icon: Icons.event_note_outlined, label: 'Apply leave', tone: GwTone.brand, onTap: widget.openLeave),
+            _Action(icon: Icons.event_note_outlined, label: 'Apply leave', tone: GwTone.brand, onTap: _applyLeave),
             _Action(icon: Icons.receipt_long_outlined, label: 'Payslips', tone: GwTone.success, onTap: widget.openProfile),
             _Action(icon: Icons.beach_access_outlined, label: 'Holidays', tone: GwTone.warning,
                 onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => HolidaysPage(api: widget.session.api)))),
