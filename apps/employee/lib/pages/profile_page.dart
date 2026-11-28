@@ -67,6 +67,27 @@ class ProfilePage extends StatelessWidget {
               InfoRow('Email', user.email),
             ]),
           ),
+          const SizedBox(height: 12),
+          EafsCard(
+            padding: EdgeInsets.zero,
+            child: Column(children: [
+              ListTile(
+                minTileHeight: 52,
+                leading: const GwIconTile(Icons.campaign_outlined),
+                title: const Text('Announcements'),
+                trailing: Icon(Icons.chevron_right, color: c.muted),
+                onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => AnnouncementsPage(api: session.api))),
+              ),
+              const Divider(height: 1),
+              ListTile(
+                minTileHeight: 52,
+                leading: const GwIconTile(Icons.beach_access_outlined, tone: GwTone.success),
+                title: const Text('Holiday calendar'),
+                trailing: Icon(Icons.chevron_right, color: c.muted),
+                onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => HolidaysPage(api: session.api))),
+              ),
+            ]),
+          ),
           const SizedBox(height: 24),
           Text('PAYSLIPS', style: heading),
           const SizedBox(height: 8),

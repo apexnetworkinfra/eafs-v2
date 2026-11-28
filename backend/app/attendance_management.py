@@ -43,15 +43,17 @@ def day_status(row,day,today,now):
         if state=='OPEN':return 'WORKING' if day>=today else 'INCOMPLETE'
         secs=row.get('working_duration_seconds') or 0
         return 'PRESENT' if secs>=FULL_DAY_SECONDS else 'HALF_DAY' if secs>=HALF_DAY_SECONDS else 'SHORT_DAY'
-    if off:return 'OFF'
+    if off:return 'HOLIDAY' if off.get('kind')=='HOLIDAY' else 'OFF'
     return 'NOT_PUNCHED_IN' if day>=today else 'ABSENT'
 
-def add_live_fields(row,geo,day,today,now):
+def add_live_fields(row,geo,day,today,now,rules=None):
     b=geo.get(row.get('branch_id')) or {}
+    rule=(rules or {}).get(row.get('employee_id'),'OFFICE');row['location_rule']=rule
     row['distance_m']=None;row['out_of_range']=None;row['geofence_m']=b.get('geofence_m')
     if row.get('in_lat') is not None and b.get('latitude') is not None:
         row['distance_m']=distance_m(row['in_lat'],row['in_lon'],b['latitude'],b['longitude'])
-        row['out_of_range']=row['distance_m']>(b.get('geofence_m') or 150)
+        # Only Office staff are checked against the office radius; Field and Off are never "out of range".
+        row['out_of_range']=rule=='OFFICE' and row['distance_m']>(b.get('geofence_m') or 150)
     if row.get('state')=='OPEN' and row.get('punched_in_at') is not None and day>=today:
         row['worked_seconds']=max(0,int((now-row['punched_in_at']).total_seconds()))
     else:row['worked_seconds']=int(row['working_duration_seconds']) if row.get('working_duration_seconds') is not None else None
@@ -75,6 +77,7 @@ def daily_data(conn,actor,day,branch=None,q='',employee_id=None,include_inactive
     scheduling=ScheduleContext(conn,day,day)
     stamp=server_clock(conn);rows=[];zones={}
     geo={r['id']:r for r in conn.execute('SELECT id,latitude,longitude,geofence_m FROM branches')}
+    rules={r['id']:r['location_rule'] for r in conn.execute('SELECT id,location_rule FROM employees')}
     for id,p in roster.items():
         if p['branch_id'] not in zones:zones[p['branch_id']]=timezone_for(conn,p['branch_id'])
         off=scheduling.off(id,p['branch_id'],day)
@@ -93,13 +96,25 @@ def daily_data(conn,actor,day,branch=None,q='',employee_id=None,include_inactive
         else:row['state']='NO_ATTENDANCE'
         overlay(row,latest(conn,id,day))
         row['day_off']=off
-        rows.append(add_live_fields(row,geo,day,today,stamp))
+        rows.append(add_live_fields(row,geo,day,today,stamp,rules))
+    ids=[r['attendance_id'] for r in rows if r.get('attendance_id')]
+    places={}
+    if ids:
+        for p in conn.execute('SELECT attendance_id,kind,place FROM attendance_places WHERE attendance_id = ANY(%s)',(ids,)):
+            places[(p['attendance_id'],p['kind'])]=p['place']
+    offline={}
+    if ids:
+        for o in conn.execute("SELECT attendance_id,bool_or(received_at-captured_at>interval '24 hours') AS review FROM attendance_offline WHERE attendance_id = ANY(%s) GROUP BY attendance_id",(ids,)):
+            offline[o['attendance_id']]=o['review']
+    for r in rows:
+        r['in_place']=places.get((r.get('attendance_id'),'IN'));r['out_place']=places.get((r.get('attendance_id'),'OUT'))
+        r['offline']=r.get('attendance_id') in offline;r['offline_review']=bool(offline.get(r.get('attendance_id')))
     return sorted(rows,key=lambda x:(x['employee_name'].lower(),str(x['employee_id'])))
 
 def summary(rows):
     active=[r for r in rows if r['active']]
     counts={s:sum(r['state']==s for r in active) for s in ('FULL_DAY','HALF_DAY','LEAVE','ABSENT','NO_ATTENDANCE')}
-    live={k:sum(r.get('day_status')==k for r in active) for k in ('PRESENT','WORKING','HALF_DAY','SHORT_DAY','ABSENT','ON_LEAVE','OFF','OFF_DAY_WORK','INCOMPLETE','NOT_PUNCHED_IN')}
+    live={k:sum(r.get('day_status')==k for r in active) for k in ('PRESENT','WORKING','HALF_DAY','SHORT_DAY','ABSENT','ON_LEAVE','OFF','HOLIDAY','OFF_DAY_WORK','INCOMPLETE','NOT_PUNCHED_IN')}
     live['OUT_OF_RANGE']=sum(bool(r.get('out_of_range')) for r in active)
     return {'live':live,'total_employees':len(active),'present':sum(r['state'] in ('OPEN','COMPLETED','FULL_DAY','HALF_DAY') for r in active),'late':sum(r['late_status']=='LATE' for r in active),'absent':counts['ABSENT'],'manual_full_day':counts['FULL_DAY'],'manual_half_day':counts['HALF_DAY'],'leave':counts['LEAVE'],'unclassified':counts['NO_ATTENDANCE']}
 

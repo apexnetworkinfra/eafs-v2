@@ -17,6 +17,7 @@ const liveStatuses = <String, (String, GwTone)>{
   'NOT_PUNCHED_IN': ('Not punched in', GwTone.neutral),
   'INCOMPLETE': ('Incomplete', GwTone.danger),
   'OFF': ('Off', GwTone.neutral),
+  'HOLIDAY': ('Holiday', GwTone.success),
   'OFF_DAY_WORK': ('Off-day work', GwTone.info),
 };
 
@@ -221,16 +222,22 @@ String _hours(Map<String, dynamic> r) {
 }
 
 String _location(Map<String, dynamic> r) {
-  final d = (r['distance_m'] as num?)?.toInt();
   if (r['punched_in_at'] == null) return '—';
-  if (d == null) return 'Location logged';
-  final dist = d >= 1000 ? '${(d / 1000).toStringAsFixed(1)} km' : '$d m';
-  return r['out_of_range'] == true ? 'Out of range · $dist' : 'At office · $dist';
+  if (r['location_exempt'] == true || (r['in_lat'] == null && r['location_rule'] == 'OFF')) return 'Location off';
+  final d = (r['distance_m'] as num?)?.toInt();
+  final place = '${r['in_place'] ?? ''}'.trim();
+  final dist = d == null ? '' : (d >= 1000 ? '${(d / 1000).toStringAsFixed(1)} km' : '$d m');
+  if (r['location_rule'] == 'FIELD') return place.isNotEmpty ? place : 'Field · location logged';
+  if (r['out_of_range'] == true) return 'Out of range · ${place.isNotEmpty ? place : dist}';
+  if (place.isNotEmpty) return place;
+  return dist.isEmpty ? 'Location logged' : 'At office · $dist';
 }
 
-GwPill _pill(Map<String, dynamic> r) {
+Widget _pill(Map<String, dynamic> r) {
   final s = liveStatuses['${r['day_status']}'] ?? ('${r['day_status'] ?? '—'}', GwTone.neutral);
-  return GwPill(s.$1, tone: s.$2);
+  final pill = GwPill(s.$1, tone: s.$2);
+  if (r['offline_review'] != true) return pill;
+  return Wrap(spacing: 4, runSpacing: 4, children: [pill, const GwPill('Review', tone: GwTone.warning)]);
 }
 
 class _CountCard extends StatelessWidget {
@@ -408,6 +415,13 @@ class _Detail extends StatelessWidget {
           InfoRow('Punch out', fmtTime(r['punched_out_at'])),
           InfoRow('Hours worked', _hours(r)),
           InfoRow('Location', _location(r)),
+          if ('${r['out_place'] ?? ''}'.isNotEmpty) InfoRow('Punch-out place', '${r['out_place']}'),
+          InfoRow('Location rule', {'OFFICE': 'Office', 'FIELD': 'Field', 'OFF': 'Off'}['${r['location_rule']}'] ?? 'Office'),
+          if (r['distance_m'] != null) InfoRow('Distance from office', '${r['distance_m']} m'),
+          if (r['offline'] == true)
+            InfoRow('Offline punch', r['offline_review'] == true
+                ? 'Saved on the phone and sent more than 24 hours later. Please review.'
+                : 'Saved on the phone without internet and sent later. Punch time is the phone time.'),
           if (r['in_lat'] != null) InfoRow('Coordinates', '${r['in_lat']}, ${r['in_lon']}'),
           if (r['corrected'] == true || r['correction'] != null) InfoRow('Correction', 'Approved correction applied'),
           const SizedBox(height: 12),

@@ -1,5 +1,6 @@
 import 'package:eafs_core/eafs_core.dart';
 import 'package:flutter/material.dart';
+import 'package:geolocator/geolocator.dart';
 
 /// Branches with their letter signatory (who signs relieving and experience letters).
 class BranchesPage extends StatelessWidget {
@@ -168,14 +169,62 @@ class _GeofenceDialogState extends State<_GeofenceDialog> {
   late final _lat = TextEditingController(text: '${widget.branch['latitude'] ?? ''}');
   late final _lon = TextEditingController(text: '${widget.branch['longitude'] ?? ''}');
   late final _radius = TextEditingController(text: '${widget.branch['geofence_m'] ?? 150}');
+  final _query = TextEditingController();
   bool _busy = false;
+  bool _searching = false;
+  bool _locating = false;
+  List<Map<String, dynamic>> _results = const [];
+  String? _picked;
 
   @override
   void dispose() {
     _lat.dispose();
     _lon.dispose();
     _radius.dispose();
+    _query.dispose();
     super.dispose();
+  }
+
+  void _use(double lat, double lon, String label) {
+    setState(() {
+      _lat.text = lat.toStringAsFixed(6);
+      _lon.text = lon.toStringAsFixed(6);
+      _picked = label;
+      _results = const [];
+    });
+  }
+
+  Future<void> _search() async {
+    final q = _query.text.trim();
+    if (q.length < 3) return;
+    setState(() => _searching = true);
+    try {
+      final rows = await widget.session.api.get('/api/v1/branches/geo/search', query: {'q': q}) as List;
+      setState(() => _results = rows.map((e) => Map<String, dynamic>.from(e as Map)).toList());
+      if (_results.isEmpty && mounted) showMessage(context, 'No places found. Try the area or city name.');
+    } catch (e) {
+      if (mounted) showMessage(context, e, error: true);
+    } finally {
+      if (mounted) setState(() => _searching = false);
+    }
+  }
+
+  Future<void> _current() async {
+    setState(() => _locating = true);
+    try {
+      var permission = await Geolocator.checkPermission();
+      if (permission == LocationPermission.denied) permission = await Geolocator.requestPermission();
+      if (permission == LocationPermission.denied || permission == LocationPermission.deniedForever) {
+        throw Exception('Allow location access to use your current location.');
+      }
+      final p = await Geolocator.getCurrentPosition(
+          locationSettings: const LocationSettings(accuracy: LocationAccuracy.high, timeLimit: Duration(seconds: 25)));
+      _use(p.latitude, p.longitude, 'Your current location (±${p.accuracy.round()} m)');
+    } catch (e) {
+      if (mounted) showMessage(context, 'Could not get your location. Stand in the office with location turned on, or search the address.', error: true);
+    } finally {
+      if (mounted) setState(() => _locating = false);
+    }
   }
 
   Future<void> _save() async {
@@ -208,11 +257,47 @@ class _GeofenceDialogState extends State<_GeofenceDialog> {
     return AlertDialog(
       title: Text('Office location · ${widget.branch['name']}'),
       content: SizedBox(
-        width: 420,
-        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text('In Google Maps, long-press the office and copy the two numbers shown (latitude, longitude).',
-              style: TextStyle(fontSize: 13, color: context.gw.muted)),
+        width: 460,
+        child: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+          SizedBox(
+            width: double.infinity,
+            child: OutlinedButton.icon(
+              onPressed: _locating ? null : _current,
+              icon: _locating
+                  ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
+                  : const Icon(Icons.my_location),
+              label: const Text('Use my current location (stand in the office)'),
+            ),
+          ),
           const SizedBox(height: 12),
+          TextField(
+            controller: _query,
+            textInputAction: TextInputAction.search,
+            onSubmitted: (_) => _search(),
+            decoration: InputDecoration(
+              labelText: 'Or search the office address',
+              hintText: 'e.g. Grazetech, Palayamkottai, Tirunelveli',
+              suffixIcon: _searching
+                  ? const Padding(padding: EdgeInsets.all(12), child: SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2)))
+                  : IconButton(icon: const Icon(Icons.search), onPressed: _search, tooltip: 'Search'),
+            ),
+          ),
+          for (final r in _results)
+            ListTile(
+              dense: true,
+              leading: const Icon(Icons.place_outlined),
+              title: Text('${r['name']}', maxLines: 2, overflow: TextOverflow.ellipsis),
+              onTap: () => _use((r['latitude'] as num).toDouble(), (r['longitude'] as num).toDouble(), '${r['name']}'),
+            ),
+          if (_picked != null)
+            Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: GwPill('Selected: $_picked', tone: GwTone.success),
+            ),
+          const SizedBox(height: 12),
+          Text('Coordinates (filled automatically; you can also paste them from Google Maps):',
+              style: TextStyle(fontSize: 12.5, color: context.gw.muted)),
+          const SizedBox(height: 8),
           TextField(controller: _lat, keyboardType: number, decoration: const InputDecoration(labelText: 'Latitude', hintText: 'e.g. 8.7139')),
           const SizedBox(height: 12),
           TextField(controller: _lon, keyboardType: number, decoration: const InputDecoration(labelText: 'Longitude', hintText: 'e.g. 77.7567')),
@@ -221,7 +306,7 @@ class _GeofenceDialogState extends State<_GeofenceDialog> {
               controller: _radius,
               keyboardType: TextInputType.number,
               decoration: const InputDecoration(labelText: 'Radius (metres)', hintText: '150')),
-        ]),
+        ])),
       ),
       actions: [
         TextButton(onPressed: _busy ? null : () => Navigator.of(context).pop(false), child: const Text('Cancel')),

@@ -87,6 +87,12 @@ class _EmployeeDetailPageState extends State<EmployeeDetailPage> {
                     : null,
               ),
               const SizedBox(height: EafsSpace.xl),
+              if (status == 'ACTIVE') ...[
+                _LocationRuleCard(session: widget.session, employeeId: '${widget.employee['id']}'),
+                const SizedBox(height: 16),
+                _BirthDateCard(session: widget.session, employeeId: '${widget.employee['id']}'),
+                const SizedBox(height: EafsSpace.xl),
+              ],
               EafsCard(
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                   const Text('Employee journey', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
@@ -406,6 +412,169 @@ class _RelieveDialogState extends State<_RelieveDialog> {
           child: Text(_busy ? 'Relieving…' : 'Confirm & generate letters'),
         ),
       ],
+    );
+  }
+}
+
+/// Office: GPS + office radius. Field: GPS logged, no radius. Off: punch without GPS (selfie still taken).
+class _LocationRuleCard extends StatefulWidget {
+  const _LocationRuleCard({required this.session, required this.employeeId});
+  final EafsSession session;
+  final String employeeId;
+
+  @override
+  State<_LocationRuleCard> createState() => _LocationRuleCardState();
+}
+
+class _LocationRuleCardState extends State<_LocationRuleCard> {
+  String? _rule;
+  bool _saving = false;
+
+  static const _help = {
+    'OFFICE': 'Punch needs GPS. Outside the office radius it is allowed but marked "Out of range".',
+    'FIELD': 'Punch needs GPS and the place is recorded, but there is no office radius check. For engineers at client sites.',
+    'OFF': 'Punch without location. Only the selfie is taken. Use for staff where location is not needed.',
+  };
+
+  @override
+  void initState() {
+    super.initState();
+    widget.session.api.get('/api/v1/employees/${widget.employeeId}/location-rule').then((r) {
+      if (mounted) setState(() => _rule = '${(r as Map)['rule']}');
+    }).catchError((_) {
+      if (mounted) setState(() => _rule = 'OFFICE');
+    });
+  }
+
+  Future<void> _set(String rule) async {
+    final previous = _rule;
+    setState(() {
+      _rule = rule;
+      _saving = true;
+    });
+    try {
+      await widget.session.api.put('/api/v1/employees/${widget.employeeId}/location-rule', {'rule': rule});
+      if (mounted) showMessage(context, 'Location rule saved. It applies from the next punch.');
+    } catch (e) {
+      if (mounted) {
+        setState(() => _rule = previous);
+        showMessage(context, e, error: true);
+      }
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.gw;
+    return EafsCard(
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(children: [
+          const Expanded(child: Text('Location rule', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600))),
+          if (_saving) const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2)),
+        ]),
+        const SizedBox(height: 12),
+        if (_rule == null)
+          const LinearProgressIndicator()
+        else ...[
+          SegmentedButton<String>(
+            showSelectedIcon: false,
+            segments: const [
+              ButtonSegment(value: 'OFFICE', label: Text('Office'), icon: Icon(Icons.apartment_outlined)),
+              ButtonSegment(value: 'FIELD', label: Text('Field'), icon: Icon(Icons.route_outlined)),
+              ButtonSegment(value: 'OFF', label: Text('Off'), icon: Icon(Icons.location_off_outlined)),
+            ],
+            selected: {_rule!},
+            onSelectionChanged: _saving ? null : (s) => _set(s.first),
+          ),
+          const SizedBox(height: 10),
+          Text(_help[_rule] ?? '', style: TextStyle(fontSize: 13, color: c.muted)),
+        ],
+      ]),
+    );
+  }
+}
+
+/// Date of birth: used for the automatic birthday wish and the team birthday notice.
+class _BirthDateCard extends StatefulWidget {
+  const _BirthDateCard({required this.session, required this.employeeId});
+  final EafsSession session;
+  final String employeeId;
+
+  @override
+  State<_BirthDateCard> createState() => _BirthDateCardState();
+}
+
+class _BirthDateCardState extends State<_BirthDateCard> {
+  DateTime? _dob;
+  bool _loaded = false;
+  bool _saving = false;
+
+  @override
+  void initState() {
+    super.initState();
+    widget.session.api.get('/api/v1/employees/${widget.employeeId}/birth-date').then((r) {
+      if (mounted) setState(() {
+        _dob = parseDate((r as Map)['date_of_birth']);
+        _loaded = true;
+      });
+    }).catchError((_) {
+      if (mounted) setState(() => _loaded = true);
+    });
+  }
+
+  Future<void> _save(DateTime? value) async {
+    setState(() => _saving = true);
+    try {
+      await widget.session.api.put('/api/v1/employees/${widget.employeeId}/birth-date', {
+        'date_of_birth': value == null ? null : '${value.year}-${two(value.month)}-${two(value.day)}',
+      });
+      if (mounted) {
+        setState(() => _dob = value);
+        showMessage(context, value == null ? 'Date of birth removed.' : 'Date of birth saved. Birthday wishes are sent automatically.');
+      }
+    } catch (e) {
+      if (mounted) showMessage(context, e, error: true);
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  Future<void> _pick() async {
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: _dob ?? DateTime(1995, 1, 1),
+      firstDate: DateTime(1940),
+      lastDate: DateTime(2015, 12, 31),
+      initialEntryMode: DatePickerEntryMode.calendarOnly,
+      helpText: 'Date of birth',
+    );
+    if (picked != null) await _save(picked);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.gw;
+    return EafsCard(
+      child: Row(children: [
+        const GwIconTile(Icons.cake_outlined, tone: GwTone.warning, size: 40),
+        const SizedBox(width: 12),
+        Expanded(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            const Text('Date of birth', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
+            const SizedBox(height: 2),
+            Text(!_loaded ? 'Loading…' : _dob == null ? 'Not set. Add it to send automatic birthday wishes.' : fmtDate(_dob),
+                style: TextStyle(fontSize: 13, color: c.muted)),
+          ]),
+        ),
+        if (_saving)
+          const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
+        else ...[
+          if (_dob != null) IconButton(tooltip: 'Remove', onPressed: () => _save(null), icon: const Icon(Icons.close)),
+          FilledButton.tonal(onPressed: _loaded ? _pick : null, child: Text(_dob == null ? 'Add' : 'Change')),
+        ],
+      ]),
     );
   }
 }

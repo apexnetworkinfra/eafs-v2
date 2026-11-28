@@ -287,4 +287,4 @@ class AttendanceTests(unittest.TestCase):
             self.assertNotIn('attendance_duty_gate',names)
             self.assertIn('protect_attendance_history',names)
             self.assertIn('attendance_capture_consistency',names)
-            self.assertEqual(conn.execute('SELECT max(version) FROM schema_migrations').fetchone()[0],19)
+            self.assertEqual(conn.execute('SELECT max(version) FROM schema_migrations').fetchone()[0],23)

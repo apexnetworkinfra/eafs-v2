@@ -1,4 +1,5 @@
 import secrets
+from datetime import date
 from uuid import UUID
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from psycopg.errors import UniqueViolation
@@ -173,3 +174,47 @@ def change_password(body:PasswordChange,actor=Depends(current_employee)):
         conn.execute('UPDATE auth_sessions SET revoked_at=now() WHERE employee_id=%s AND revoked_at IS NULL',(actor['id'],))
         audit(conn,actor['id'],'PASSWORD_CHANGED',actor['id'])
     return Response(status_code=204)
+
+class LocationRuleInput(BaseModel):
+    model_config=ConfigDict(extra='forbid')
+    rule:str=Field(pattern='^(OFFICE|FIELD|OFF)$')
+
+@router.get('/employees/{employee_id}/location-rule')
+def get_location_rule(employee_id:UUID,actor=Depends(admin)):
+    with database() as conn:
+        require_live_admin(conn,actor);employee_scope(conn,actor,employee_id)
+        return conn.execute('SELECT id AS employee_id,location_rule AS rule FROM employees WHERE id=%s',(employee_id,)).fetchone()
+
+@router.put('/employees/{employee_id}/location-rule')
+def set_location_rule(employee_id:UUID,body:LocationRuleInput,actor=Depends(admin)):
+    """Office: GPS + office radius. Field: GPS logged, no radius. Off: punch without GPS (selfie still taken)."""
+    with database() as conn:
+        lock_identity(conn);require_live_admin(conn,actor);employee_scope(conn,actor,employee_id)
+        old=conn.execute('SELECT location_rule FROM employees WHERE id=%s FOR UPDATE',(employee_id,)).fetchone()['location_rule']
+        if old!=body.rule:
+            conn.execute('UPDATE employees SET location_rule=%s WHERE id=%s',(body.rule,employee_id))
+            audit(conn,actor['id'],f'LOCATION_RULE_{old}_TO_{body.rule}',employee_id)
+        return {'employee_id':employee_id,'rule':body.rule}
+
+
+class BirthDateInput(BaseModel):
+    model_config=ConfigDict(extra='forbid')
+    date_of_birth:date|None=None
+
+@router.get('/employees/{employee_id}/birth-date')
+def get_birth_date(employee_id:UUID,actor=Depends(admin)):
+    with database() as conn:
+        require_live_admin(conn,actor);employee_scope(conn,actor,employee_id)
+        return conn.execute('SELECT id AS employee_id,date_of_birth FROM employees WHERE id=%s',(employee_id,)).fetchone()
+
+@router.put('/employees/{employee_id}/birth-date')
+def set_birth_date(employee_id:UUID,body:BirthDateInput,actor=Depends(admin)):
+    """Used for automatic birthday wishes. Only HR/Admin can change it."""
+    if body.date_of_birth and not date(1940,1,1)<=body.date_of_birth<=date(2015,12,31):raise HTTPException(422,'Enter a valid date of birth')
+    with database() as conn:
+        lock_identity(conn);require_live_admin(conn,actor);employee_scope(conn,actor,employee_id)
+        old=conn.execute('SELECT date_of_birth FROM employees WHERE id=%s FOR UPDATE',(employee_id,)).fetchone()['date_of_birth']
+        if old!=body.date_of_birth:
+            conn.execute('UPDATE employees SET date_of_birth=%s WHERE id=%s',(body.date_of_birth,employee_id))
+            audit(conn,actor['id'],'BIRTH_DATE_CHANGED',employee_id)
+        return {'employee_id':employee_id,'date_of_birth':body.date_of_birth}

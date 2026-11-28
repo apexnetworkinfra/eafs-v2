@@ -15,6 +15,7 @@ from .identity import lock_identity,require_live_admin
 from .authorization import require_branch
 from .attendance_policy import server_clock,timezone_for
 from .scheduling_rules import ScheduleContext,local_instant
+from .announcements import post
 router=APIRouter(prefix='/api/v1/shifts',tags=['shift management'])
 class Model(BaseModel):model_config=ConfigDict(extra='forbid',str_strip_whitespace=True)
 class Revision(Model):
@@ -180,7 +181,42 @@ def holidays(start:date,end:date,branch_id:UUID|None=None,actor=Depends(current_
         branch_id=actor['branch_id']
     with database() as conn:return conn.execute('SELECT * FROM scheduled_holidays WHERE holiday_date BETWEEN %s AND %s AND (%s::uuid IS NULL OR branch_id IS NULL OR branch_id=%s) ORDER BY holiday_date,id',(start,end,branch_id,branch_id)).fetchall()
 
-def save_holiday(body,actor,id=None):
+# Official Government of India gazetted holidays (DoPT O.M. 12/2/2023-JCA dated 16 July 2026).
+# HR adds state or company holidays on top of these.
+INDIA_HOLIDAYS={
+ 2026:[('2026-12-25','Christmas Day')],
+ 2027:[('2027-01-26','Republic Day'),('2027-03-10','Id-ul-Fitr'),('2027-03-23','Holi'),('2027-03-26','Good Friday'),
+       ('2027-04-15','Ram Navami'),('2027-04-19','Mahavir Jayanti'),('2027-05-17','Id-ul-Zuha (Bakrid)'),('2027-05-20','Buddha Purnima'),
+       ('2027-06-16','Muharram'),('2027-08-15','Independence Day / Milad-un-Nabi'),('2027-08-25','Janmashtami'),
+       ('2027-10-02',"Mahatma Gandhi's Birthday"),('2027-10-09','Dussehra'),('2027-10-29','Diwali (Deepavali)'),
+       ('2027-11-14',"Guru Nanak's Birthday"),('2027-12-25','Christmas Day')],
+}
+class HolidayImport(Model):
+    year:int=Field(ge=2026,le=2100)
+    branch_id:UUID|None=None
+
+@router.get('/holidays/presets')
+def holiday_presets(year:int=Query(ge=2026,le=2100),actor=Depends(admin)):
+    return [{'holiday_date':d,'name':n} for d,n in INDIA_HOLIDAYS.get(year,[])]
+
+@router.post('/holidays/import')
+def import_holidays(body:HolidayImport,actor=Depends(admin)):
+    """Adds the official India list in one go; dates that already have a holiday are skipped. One announcement for all."""
+    items=INDIA_HOLIDAYS.get(body.year)
+    if not items:raise HTTPException(404,'No official list is available for that year yet')
+    added=[];skipped=[]
+    for d,n in items:
+        try:
+            save_holiday(Holiday(name=n,holiday_date=date.fromisoformat(d),branch_id=body.branch_id,reason='India official holiday list'),actor,quiet=True);added.append(n)
+        except HTTPException:skipped.append(n)
+    if added:
+        with database() as conn:
+            mutate(conn,actor);branch=scope(actor,body.branch_id,creation=True)
+            lines='\n'.join(f"{date.fromisoformat(d).strftime('%a %d %b')} - {n}" for d,n in items if n in added)
+            post(conn,actor['id'],f'Holiday list {body.year}',lines,'HOLIDAY',branch,server_clock(conn),pinned=True)
+    return {'added':len(added),'skipped':len(skipped)}
+
+def save_holiday(body,actor,id=None,quiet=False):
     try:
         with database() as conn:
             mutate(conn,actor);branch=scope(actor,body.branch_id,creation=id is None)
@@ -191,7 +227,12 @@ def save_holiday(body,actor,id=None):
                 row=conn.execute('UPDATE scheduled_holidays SET name=%s,holiday_date=%s,active=%s,revision=revision+1,updated_by=%s,change_reason=%s,updated_at=clock_timestamp() WHERE id=%s RETURNING *',(body.name,body.holiday_date,body.active,actor['id'],body.reason,id)).fetchone()
             else:row=conn.execute('INSERT INTO scheduled_holidays(name,holiday_date,branch_id,active,updated_by,change_reason) VALUES(%s,%s,%s,%s,%s,%s) RETURNING *',(body.name,body.holiday_date,branch,body.active,actor['id'],body.reason)).fetchone()
             check_off_conflicts(conn,branch)
-            notify_rule(conn,'HOLIDAY_CHANGED',row['id'],row['revision'],branch,None,{'date':body.holiday_date,'active':body.active});return row
+            if quiet:return row
+            notify_rule(conn,'HOLIDAY_CHANGED',row['id'],row['revision'],branch,None,{'date':body.holiday_date,'active':body.active})
+            if id is None and body.active:
+                # Every new holiday is announced to everyone in scope (the holiday notification itself is sent above).
+                post(conn,actor['id'],f'Holiday: {body.name}',body.holiday_date.strftime('%A, %d %B %Y')+'. Enjoy the day off!','HOLIDAY',branch,server_clock(conn),holiday_id=row['id'],notify=False)
+            return row
     except UniqueViolation:raise HTTPException(409,'An active holiday already exists for that date and scope')
 @router.post('/holidays',status_code=201)
 def create_holiday(body:Holiday,actor=Depends(admin)):return save_holiday(body,actor)

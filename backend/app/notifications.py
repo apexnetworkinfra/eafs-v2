@@ -6,6 +6,7 @@ from pydantic import BaseModel,ConfigDict,Field
 from .db import database
 from .security import current_employee
 from .tasks import live
+from .announcements import ensure_birthdays
 from .attendance_policy import server_clock
 from zoneinfo import ZoneInfo,ZoneInfoNotFoundError
 router=APIRouter(prefix='/api/v1/notifications',tags=['notifications'])
@@ -43,10 +44,23 @@ def public(conn,row):
      'PAYSLIP_AVAILABLE':'Your Paid payslip is available.',
      'TASK_REPORT_APPROVED':'A legacy service report was approved.',
      'TASK_REPORT_REJECTED':'A legacy service report was rejected.',
+     'HOLIDAY_CHANGED':'The holiday calendar was updated.',
+     'ANNOUNCEMENT':'New announcement.',
     }.get(kind,'A workflow or schedule update is available.')
     if kind=='PAYSLIP_AVAILABLE':
         period=conn.execute("SELECT period FROM payrolls WHERE id=%s AND employee_id=%s AND status='PAID'",(row['reference_id'],row['recipient_id'])).fetchone()
         if period:message='Payslip available for '+period['period'].strftime('%B %Y')+'.'
+    if kind=='ANNOUNCEMENT':
+        a=conn.execute('SELECT title,category FROM announcements WHERE id=%s',(row['reference_id'],)).fetchone()
+        if a:message=('Urgent: ' if a['category']=='URGENT' else '')+a['title']
+    elif kind=='HOLIDAY_CHANGED':
+        h=conn.execute('SELECT name,holiday_date,active FROM scheduled_holidays WHERE id=%s',(row['reference_id'],)).fetchone()
+        if h:message=(f"Holiday: {h['name']} on {h['holiday_date'].strftime('%a %d %b %Y')}." if h['active'] else f"{h['name']} is no longer a holiday.")
+    elif kind in ('BIRTHDAY_TODAY','BIRTHDAY_WISH'):
+        p=conn.execute('SELECT name FROM employees WHERE id=%s',(row['reference_id'],)).fetchone()
+        name=p['name'] if p else 'a colleague'
+        message=(f"Happy birthday, {name.split()[0]}! Wishing you a wonderful year ahead from everyone at Grazetech." if kind=='BIRTHDAY_WISH'
+                 else f"Today is {name}'s birthday. Send your wishes!")
     return {**row,'message':message}
 
 @router.get('')
@@ -54,6 +68,7 @@ def inbox(before:int|None=Query(None,ge=1,le=9223372036854775807),limit:int=Quer
     with database() as conn:
         actor=live(conn,actor)
         if actor['role']=='EMPLOYEE':reminders(conn,actor['id'])
+        ensure_birthdays(conn)
         condition,args=visible(actor)
         total=conn.execute('SELECT count(*) AS n,COALESCE(max(seq),0) AS maximum FROM notifications WHERE '+condition+' AND read_at IS NULL',args).fetchone()
         maximum=conn.execute('SELECT COALESCE(max(seq),0) AS n FROM notifications WHERE '+condition,args).fetchone()['n']
