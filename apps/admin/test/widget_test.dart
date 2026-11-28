@@ -8,8 +8,8 @@ void main() {
     expect(adminModules.first.label, 'Dashboard');
   });
 
-  test('phone bottom bar uses the brief: Home, Attendance, Employees, Reports (+ More)', () {
-    expect(mobileTabs.values.toList(), ['Home', 'Attendance', 'Employees', 'Reports']);
+  test('phone bottom bar (Premium v2): Home, Live, Employees, Approvals (+ More)', () {
+    expect(mobileTabs.values.toList(), ['Home', 'Live', 'Employees', 'Approvals']);
     final labels = adminModules.map((m) => m.label).toSet();
     expect(labels.containsAll(mobileTabs.keys), isTrue);
   });
