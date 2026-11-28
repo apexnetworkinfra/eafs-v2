@@ -19,6 +19,13 @@ Future<Map<String, dynamic>> _fetch(EafsApiClient api, String segment, Map<Strin
   return Map<String, dynamic>.from(await api.get(path, query: query) as Map);
 }
 
+/// Own request, or HR/Admin leave seen by HR/Admin: only the Manager decides those.
+bool _cannotDecide(EafsSession s, Map r) =>
+    '${r['employee_id']}' == s.user?.id || (r['employee_role'] != null && r['employee_role'] != 'EMPLOYEE' && !(s.user?.isManager ?? false));
+
+void _openMyLeave(BuildContext context, EafsSession s) => Navigator.of(context).push(MaterialPageRoute(
+    builder: (_) => MyLeavePage(api: s.api, userId: s.user?.id ?? '', isManager: s.user?.isManager ?? false)));
+
 List<Map<String, dynamic>> _records(Map data) => (data['records'] as List).map((e) => Map<String, dynamic>.from(e as Map)).toList();
 
 // ------------------------------------------------------------------ phone
@@ -68,7 +75,19 @@ class _ApprovalsInboxState extends State<ApprovalsInbox> {
   Widget build(BuildContext context) {
     return Column(children: [
       Padding(
-        padding: const EdgeInsets.fromLTRB(EafsSpace.lg, EafsSpace.md, EafsSpace.lg, EafsSpace.sm),
+        padding: const EdgeInsets.fromLTRB(EafsSpace.lg, EafsSpace.sm, EafsSpace.lg, 0),
+        child: Align(
+          alignment: Alignment.centerRight,
+          child: TextButton.icon(
+            style: TextButton.styleFrom(minimumSize: const Size(0, kEafsMinTouch)),
+            onPressed: () => _openMyLeave(context, widget.session),
+            icon: const Icon(Icons.event_note_outlined, size: 18),
+            label: const Text('My leave'),
+          ),
+        ),
+      ),
+      Padding(
+        padding: const EdgeInsets.fromLTRB(EafsSpace.lg, 0, EafsSpace.lg, EafsSpace.sm),
         child: SizedBox(
           width: double.infinity,
           child: SegmentedButton<String>(
@@ -103,7 +122,7 @@ class _ApprovalsInboxState extends State<ApprovalsInbox> {
                     separatorBuilder: (_, __) => const SizedBox(height: EafsSpace.md),
                     itemBuilder: (context, i) {
                       final r = rows[i];
-                      final own = '${r['employee_id']}' == widget.session.user?.id;
+                      final own = _cannotDecide(widget.session, r);
                       if (_segment == 'leave') {
                         return LeaveApprovalCard(r,
                             onApprove: own ? null : () async => _done(await decideLeave(context, _api, r, 'approve')),
@@ -324,9 +343,9 @@ class _WebModuleState extends State<_WebModule> {
   }
 
   Widget _rowActions(Map<String, dynamic> r) {
-    final own = '${r['employee_id']}' == widget.session.user?.id;
     final status = '${r['status']}';
-    if (own) return const Text('Your own request');
+    if ('${r['employee_id']}' == widget.session.user?.id) return const Text('Your own request');
+    if (_cannotDecide(widget.session, r)) return const Text('Manager decides');
     return Row(mainAxisSize: MainAxisSize.min, children: [
       if (status == 'PENDING') ...[
         IconButton(tooltip: 'Approve', color: GwTone.success.fg(context), onPressed: () => _act(r, 'approve'), icon: const Icon(Icons.check_circle_outline)),
@@ -356,7 +375,18 @@ class _WebModuleState extends State<_WebModule> {
               ),
             ),
       body: ListView(padding: const EdgeInsets.all(EafsSpace.xxl), children: [
-        const GwPageHeader(title: 'Corrections & Leave', subtitle: 'Leave requests and attendance corrections waiting for a decision, and their history.'),
+        GwPageHeader(
+          title: 'Corrections & Leave',
+          subtitle: 'Leave requests and attendance corrections waiting for a decision, and their history.',
+          actions: [
+            OutlinedButton.icon(
+              style: OutlinedButton.styleFrom(minimumSize: const Size(0, kEafsMinTouch)),
+              onPressed: () => _openMyLeave(context, widget.session),
+              icon: const Icon(Icons.event_note_outlined, size: 18),
+              label: const Text('My leave'),
+            ),
+          ],
+        ),
         const SizedBox(height: EafsSpace.lg),
         Row(children: [
           ChoiceChip(label: const Text('Pending'), selected: !_history, onSelected: (_) => setState(() {

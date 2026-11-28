@@ -103,12 +103,45 @@ class LeaveTests(unittest.TestCase):
         body=dict(employee_id=self.person['id'],year=year,kind='EL',days=3,reason='Carry forward from last year')
         hr=self.create('hr2@test.example',role='LOCATION_ADMIN',branch_id=self.person['branch_id']);own=self.login(hr['email'],self.password)
         self.assertEqual(self.call('/adjustments',body,own).status_code,403)
-        self.ok(self.call('/adjustments',body),201);self.assertEqual(float(self.balance('EL')['total']),15.0)
-        self.assertEqual(self.call('/adjustments',{**body,'days':-20}).status_code,422)
+        before=float(self.balance('EL')['total'])
+        self.ok(self.call('/adjustments',body),201);self.assertEqual(float(self.balance('EL')['total']),before+3)
+        self.assertEqual(self.call('/adjustments',{**body,'days':-30}).status_code,422)
         row=self.ok(self.apply(kind='EL'),201)
         cal=self.ok(self.call('/calendar',method='GET',month=self.future().strftime('%Y-%m')))
         self.assertEqual([r['id'] for r in cal['records']],[row['id']])
 
+
+    def test_lop_has_no_balance_and_over_balance_points_to_lop(self):
+        start=self.future()
+        big=self.apply(start=start,end=start+timedelta(days=14))  # 13 working days > 12 CL
+        self.assertEqual(big.status_code,422);self.assertIn('Loss of Pay',big.json()['detail'])
+        row=self.ok(self.apply(kind='LOP',start=start,end=start+timedelta(days=14)),201);self.assertEqual(float(row['days']),13.0)
+        self.assertNotIn('balance_after',row);self.assertEqual(float(self.balance()['available']),12.0)
+        self.ok(self.call('/requests/'+row['id']+'/approve',{}))
+        data=self.ok(self.call('/me/balance',token=self.token,method='GET',year=start.year))
+        self.assertEqual(float(next(b for b in data['balances'] if b['kind']=='LOP')['used']),13.0)
+
+    def test_el_carry_forward_capped_at_six(self):
+        year=self.today().year;el=lambda y:self.balance('EL',y)
+        self.assertEqual(float(el(year+1)['carried_forward']),min(6.0,float(el(year)['available'])))
+        left=float(el(year)['available'])
+        self.ok(self.call('/adjustments',dict(employee_id=self.person['id'],year=year,kind='EL',days=2-left,reason='Lapsed days')),201)
+        nxt=el(year+1);self.assertEqual(float(nxt['carried_forward']),2.0);self.assertEqual(float(nxt['total']),14.0)
+
+    def test_hr_leave_needs_manager_and_manager_leave_is_auto_approved(self):
+        hr=self.create('hrleave@test.example',role='LOCATION_ADMIN',branch_id=self.person['branch_id']);own=self.login(hr['email'],self.password)
+        row=self.ok(self.apply(token=own),201);self.assertEqual(row['status'],'PENDING')
+        self.assertEqual(self.call('/requests/'+row['id']+'/approve',{},own).status_code,403)
+        kinds=self.execute("SELECT e.role FROM notifications n JOIN employees e ON e.id=n.recipient_id WHERE n.reference_id=%s",(row['id'],))
+        self.assertEqual(kinds,[('MANAGER',)])
+        self.assertEqual(self.ok(self.call('/requests/'+row['id']+'/approve',{}))['status'],'APPROVED')
+        self.assertTrue(self.execute("SELECT 1 FROM notifications WHERE reference_id=%s AND recipient_id=%s AND kind='LEAVE_APPROVED'",(row['id'],hr['id'])))
+        mine=self.ok(self.apply(kind='EL',start=self.future()+timedelta(days=7),token=self.admin),201)
+        self.assertEqual(mine['status'],'APPROVED')
+        events=self.ok(self.call('/requests/'+mine['id'],method='GET'))['events']
+        self.assertEqual([e['kind'] for e in events],['SUBMITTED','APPROVED'])
+        self.assertTrue(self.execute("SELECT 1 FROM audit_events WHERE action='LEAVE_AUTO_APPROVED' AND entity_id=%s",(mine['id'],)))
+        self.assertEqual(self.ok(self.call('/requests/'+mine['id']+'/cancel',{},self.admin))['status'],'CANCELLED')
 
 class LeavePayTests(unittest.TestCase):
     """Approved CL/SL/EL is paid; half-day leave tops up a worked day to at most 8 h."""
@@ -117,7 +150,7 @@ class LeavePayTests(unittest.TestCase):
         full=calculate_day(state='PAID_LEAVE',rate='800',paid_leave_us=28800000000)
         self.assertEqual((full['category'],full['earnings'],full['payable_hours']),('LEAVE','800.00','8'))
         half=calculate_day(state='PAID_LEAVE',rate='800',paid_leave_us=14400000000);self.assertEqual(half['earnings'],'400.00')
-        topped=calculate_day(state='COMPLETED',rate='800',payable_us=5*3600000000,paid_leave_us=14400000000);self.assertEqual(topped['earnings'],'800.00')
-        unpaid=calculate_day(state='LEAVE',rate='800');self.assertEqual(unpaid['earnings'],'0.00')
+        worked=calculate_day(state='COMPLETED',rate='800',payable_us=5*3600000000);self.assertEqual(worked['earnings'],'500.00')  # punches decide pay
+        unpaid=calculate_day(state='LEAVE',rate='800');self.assertEqual(unpaid['earnings'],'0.00')  # LOP
 
 if __name__=='__main__':unittest.main()

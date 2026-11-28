@@ -1,8 +1,9 @@
 BEGIN;
 SET LOCAL lock_timeout='5s';
 -- Step 6: leave requests with approvals. Additive only; attendance evidence is never rewritten.
-CREATE TABLE leave_requests(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),employee_id uuid NOT NULL REFERENCES employees,branch_id uuid NOT NULL REFERENCES branches,
- kind text NOT NULL CHECK(kind IN ('CL','SL','EL')),start_date date NOT NULL,end_date date NOT NULL,
+-- branch_id is NULL only for a Manager without a branch. LOP = Loss of Pay (no balance, unpaid).
+CREATE TABLE leave_requests(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),employee_id uuid NOT NULL REFERENCES employees,branch_id uuid REFERENCES branches,
+ kind text NOT NULL CHECK(kind IN ('CL','SL','EL','LOP')),start_date date NOT NULL,end_date date NOT NULL,
  half text NOT NULL DEFAULT 'NONE' CHECK(half IN ('NONE','FIRST','SECOND')),days numeric(4,1) NOT NULL CHECK(days>0),
  reason text NOT NULL DEFAULT '' CHECK(length(reason)<=1000),status text NOT NULL DEFAULT 'PENDING' CHECK(status IN ('PENDING','APPROVED','REJECTED','CANCELLED')),
  request_key uuid NOT NULL,fingerprint text NOT NULL,created_at timestamptz NOT NULL DEFAULT clock_timestamp(),

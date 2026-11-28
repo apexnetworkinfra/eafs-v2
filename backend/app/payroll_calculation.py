@@ -34,7 +34,6 @@ def calculate_day(*,state,rate,working_us=None,payable_us=None,weekly_off=False,
             result['issues'].append('Manager confirmation of Holiday precedence required');duration=None
         else:
             paid=policy['holiday_paid'] if holiday else policy['weekly_off_paid'];result['paid_off']=paid;duration=EIGHT_HOURS_US if paid else 0
-    if duration is not None and paid_leave_us and state!='PAID_LEAVE':duration+=paid_leave_us  # half-day leave on a worked day
     if duration is not None:
         if duration<0:raise ValueError('Negative payable duration')
         duration=min(duration,EIGHT_HOURS_US)

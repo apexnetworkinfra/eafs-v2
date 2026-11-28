@@ -42,8 +42,11 @@ String fmtDays(dynamic value) {
   return n == 1 || n == 0.5 ? '$text day' : '$text days';
 }
 
-const leaveKindNames = {'CL': 'Casual leave', 'SL': 'Sick leave', 'EL': 'Earned leave'};
-const leaveKindTones = {'CL': GwTone.brand, 'SL': GwTone.success, 'EL': GwTone.info};
+const leaveKindNames = {'CL': 'Casual leave', 'SL': 'Sick leave', 'EL': 'Earned leave', 'LOP': 'Loss of pay'};
+const leaveKindTones = {'CL': GwTone.brand, 'SL': GwTone.success, 'EL': GwTone.info, 'LOP': GwTone.neutral};
+
+/// Kinds with a yearly balance (LOP has none and is unpaid).
+const balanceKinds = ['CL', 'SL', 'EL'];
 
 /// 30 Nov – 1 Dec · First half
 String leaveSpan(Map r) {
@@ -154,6 +157,7 @@ class LeaveBalanceTile extends StatelessWidget {
     final total = toNum(balance['total']);
     final left = toNum(balance['available']);
     final pending = toNum(balance['pending']);
+    final carried = toNum(balance['carried_forward']);
     final label = fmtDays(left).split(' ').first;
     return EafsCard(
       padding: const EdgeInsets.symmetric(vertical: EafsSpace.md + 2, horizontal: EafsSpace.sm),
@@ -175,13 +179,14 @@ class LeaveBalanceTile extends StatelessWidget {
         Text('${leaveKindNames[kind]?.split(' ').first ?? kind} · $kind',
             style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700), textAlign: TextAlign.center),
         Text(pending > 0 ? '${fmtDays(pending)} pending' : 'left', style: TextStyle(fontSize: 11, color: pending > 0 ? GwTone.warning.fg(context) : c.muted)),
+        if (carried > 0) Text('incl. ${fmtDays(carried).split(' ').first} carried', style: TextStyle(fontSize: 10.5, color: c.muted)),
       ]),
     );
   }
 }
 
 class LeaveBalanceRow extends StatelessWidget {
-  const LeaveBalanceRow(this.balances, {super.key});
+  LeaveBalanceRow(List all, {super.key}) : balances = all.where((b) => balanceKinds.contains((b as Map)['kind'])).toList();
   final List balances;
 
   @override
@@ -194,7 +199,8 @@ class LeaveBalanceRow extends StatelessWidget {
 }
 
 /// Total available CL+SL+EL (home "Leave left").
-num totalAvailable(List balances) => balances.fold<num>(0, (s, b) => s + toNum((b as Map)['available']));
+num totalAvailable(List balances) =>
+    balances.where((b) => balanceKinds.contains((b as Map)['kind'])).fold<num>(0, (s, b) => s + toNum((b as Map)['available']));
 
 // ------------------------------------------------------------------ apply
 
@@ -333,7 +339,9 @@ class _ApplyLeaveSheetState extends State<ApplyLeaveSheet> {
           Wrap(spacing: EafsSpace.sm, runSpacing: EafsSpace.sm, children: [
             for (final k in leaveKindNames.keys)
               ChoiceChip(
-                label: Text(_data == null ? k : '$k · ${fmtDays(_balance(k)?['available'] ?? 0).split(' ').first} left'),
+                label: Text(_data == null
+                    ? k
+                    : (k == 'LOP' ? 'LOP · unpaid' : '$k · ${fmtDays(_balance(k)?['available'] ?? 0).split(' ').first} left')),
                 selected: _kind == k,
                 onSelected: (_) {
                   setState(() {
@@ -398,7 +406,9 @@ class _ApplyLeaveSheetState extends State<ApplyLeaveSheet> {
                 const SizedBox(width: EafsSpace.sm),
                 Expanded(
                   child: Text(
-                    '${fmtDays(p['days']).replaceFirst('day', 'working day')} · $_kind left after this: ${fmtDays(left ?? 0).split(' ').first}',
+                    p['unpaid'] == true
+                        ? '${fmtDays(p['days']).replaceFirst('day', 'working day')} · unpaid (Loss of pay)'
+                        : '${fmtDays(p['days']).replaceFirst('day', 'working day')} · $_kind left after this: ${fmtDays(left ?? 0).split(' ').first}',
                     style: TextStyle(fontWeight: FontWeight.w600, color: (left ?? 0) < 0 ? GwTone.danger.fg(context) : GwTone.info.fg(context)),
                   ),
                 ),
@@ -478,7 +488,7 @@ class LeaveRequestTile extends StatelessWidget {
           const SizedBox(height: EafsSpace.sm),
           Text('${r['decided_by_name'] ?? 'HR'}: $note', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: statusTone(status).fg(context))),
         ],
-        if (onCancel != null && status == 'PENDING')
+        if (onCancel != null)
           Align(
             alignment: Alignment.centerRight,
             child: TextButton.icon(
@@ -942,7 +952,7 @@ class _AdjustDialogState extends State<_AdjustDialog> {
           width: 360,
           child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             SegmentedButton<String>(
-              segments: [for (final k in leaveKindNames.keys) ButtonSegment(value: k, label: Text(k))],
+              segments: [for (final k in balanceKinds) ButtonSegment(value: k, label: Text(k))],
               selected: {_kind},
               onSelectionChanged: (v) => setState(() => _kind = v.first),
             ),
@@ -962,4 +972,92 @@ class _AdjustDialogState extends State<_AdjustDialog> {
           FilledButton(onPressed: _busy ? null : _save, child: const Text('Save')),
         ],
       );
+}
+
+// ------------------------------------------------------------------ own leave (admin app)
+
+/// HR/Admin and the Manager: own balance, own requests and Apply leave.
+/// HR/Admin leave goes to the Manager; the Manager's own leave is approved automatically.
+class MyLeavePage extends StatefulWidget {
+  const MyLeavePage({super.key, required this.api, required this.userId, required this.isManager});
+  final EafsApiClient api;
+  final String userId;
+  final bool isManager;
+
+  @override
+  State<MyLeavePage> createState() => _MyLeavePageState();
+}
+
+class _MyLeavePageState extends State<MyLeavePage> {
+  int _version = 0;
+
+  Future<Map<String, dynamic>> _load() async {
+    final r = await Future.wait([
+      widget.api.get('/api/v1/leave/me/balance'),
+      widget.api.get('/api/v1/leave/requests', query: {'employee_id': widget.userId, 'limit': '50'}),
+    ]);
+    return {'balance': r[0], 'requests': r[1]};
+  }
+
+  Future<void> _apply() async {
+    final sent = await showApplyLeaveSheet(context, widget.api);
+    if (sent == true && mounted) {
+      showMessage(context, widget.isManager ? 'Leave recorded (approved automatically)' : 'Leave request sent to the Manager');
+      setState(() => _version++);
+    }
+  }
+
+  Future<void> _cancel(Map<String, dynamic> r) async {
+    try {
+      await widget.api.post('/api/v1/leave/requests/${r['id']}/cancel', {});
+      leaveChanged.value++;
+      if (mounted) {
+        showMessage(context, 'Leave cancelled');
+        setState(() => _version++);
+      }
+    } catch (e) {
+      if (mounted) showMessage(context, e, error: true);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.gw;
+    return Scaffold(
+      appBar: AppBar(title: const Text('My leave')),
+      floatingActionButton: FloatingActionButton.extended(
+          onPressed: _apply, tooltip: 'Apply leave', icon: const Icon(Icons.add), label: const Text('Apply leave')),
+      body: AsyncView<Map<String, dynamic>>(
+        key: ValueKey(_version),
+        load: _load,
+        builder: (context, data, reload) {
+          final balance = Map<String, dynamic>.from(data['balance'] as Map);
+          final requests = ((data['requests'] as Map)['records'] as List).map((e) => Map<String, dynamic>.from(e as Map)).toList();
+          return RefreshIndicator(
+            onRefresh: reload,
+            child: ListView(padding: const EdgeInsets.fromLTRB(EafsSpace.xl, EafsSpace.lg, EafsSpace.xl, 96), children: [
+              Text('Days left in ${balance['year']}', style: TextStyle(fontSize: 12.5, color: c.muted)),
+              const SizedBox(height: EafsSpace.md),
+              LeaveBalanceRow((balance['balances'] as List?) ?? const []),
+              const SizedBox(height: EafsSpace.sm),
+              Text(widget.isManager ? 'Your leave is approved automatically and logged.' : 'Your leave is approved by the Manager.',
+                  style: TextStyle(fontSize: 12, color: c.muted)),
+              const SizedBox(height: EafsSpace.xl),
+              const Text('My requests', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
+              const SizedBox(height: EafsSpace.sm),
+              if (requests.isEmpty)
+                const EmptyState(icon: Icons.event_note_outlined, title: 'No leave yet', message: 'Tap Apply leave to add one.')
+              else
+                for (final r in requests)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: EafsSpace.sm + 2),
+                    child: LeaveRequestTile(r,
+                        onCancel: r['status'] == 'PENDING' || (widget.isManager && r['status'] == 'APPROVED') ? () => _cancel(r) : null),
+                  ),
+            ]),
+          );
+        },
+      ),
+    );
+  }
 }
