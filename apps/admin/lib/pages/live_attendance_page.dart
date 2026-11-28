@@ -221,11 +221,15 @@ String _hours(Map<String, dynamic> r) {
 }
 
 String _location(Map<String, dynamic> r) {
-  final d = (r['distance_m'] as num?)?.toInt();
   if (r['punched_in_at'] == null) return '—';
-  if (d == null) return 'Location logged';
-  final dist = d >= 1000 ? '${(d / 1000).toStringAsFixed(1)} km' : '$d m';
-  return r['out_of_range'] == true ? 'Out of range · $dist' : 'At office · $dist';
+  if (r['location_exempt'] == true || (r['in_lat'] == null && r['location_rule'] == 'OFF')) return 'Location off';
+  final d = (r['distance_m'] as num?)?.toInt();
+  final place = '${r['in_place'] ?? ''}'.trim();
+  final dist = d == null ? '' : (d >= 1000 ? '${(d / 1000).toStringAsFixed(1)} km' : '$d m');
+  if (r['location_rule'] == 'FIELD') return place.isNotEmpty ? place : 'Field · location logged';
+  if (r['out_of_range'] == true) return 'Out of range · ${place.isNotEmpty ? place : dist}';
+  if (place.isNotEmpty) return place;
+  return dist.isEmpty ? 'Location logged' : 'At office · $dist';
 }
 
 GwPill _pill(Map<String, dynamic> r) {
@@ -408,6 +412,9 @@ class _Detail extends StatelessWidget {
           InfoRow('Punch out', fmtTime(r['punched_out_at'])),
           InfoRow('Hours worked', _hours(r)),
           InfoRow('Location', _location(r)),
+          if ('${r['out_place'] ?? ''}'.isNotEmpty) InfoRow('Punch-out place', '${r['out_place']}'),
+          InfoRow('Location rule', {'OFFICE': 'Office', 'FIELD': 'Field', 'OFF': 'Off'}['${r['location_rule']}'] ?? 'Office'),
+          if (r['distance_m'] != null) InfoRow('Distance from office', '${r['distance_m']} m'),
           if (r['in_lat'] != null) InfoRow('Coordinates', '${r['in_lat']}, ${r['in_lon']}'),
           if (r['corrected'] == true || r['correction'] != null) InfoRow('Correction', 'Approved correction applied'),
           const SizedBox(height: 12),

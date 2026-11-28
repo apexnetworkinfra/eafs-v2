@@ -42,6 +42,7 @@ class _HomePageState extends State<HomePage> {
   }
 
   String get _state => '${_today?['state'] ?? 'NOT_PUNCHED_IN'}';
+  bool get _locationOff => _today?['location_rule'] == 'OFF';
   Map<String, dynamic>? get _open =>
       _today?['attendance'] == null ? null : Map<String, dynamic>.from(_today!['attendance'] as Map);
   Map<String, dynamic>? get _record =>
@@ -79,10 +80,15 @@ class _HomePageState extends State<HomePage> {
     try {
       final selfie = await _punch.takeSelfie();
       if (selfie == null) return;
-      setState(() => _step = 'Checking location…');
-      final location = await _punch.currentLocation();
+      Map<String, dynamic>? location;
+      String? place;
+      if (!_locationOff) {
+        setState(() => _step = 'Checking location…');
+        location = await _punch.currentLocation();
+        place = await _punch.placeName(location);
+      }
       setState(() => _step = 'Punching in…');
-      await _punch.punchIn(selfie, location);
+      await _punch.punchIn(selfie, location, place: place);
       if (mounted) showMessage(context, 'Punched in at ${fmtTime(DateTime.now())}. Have a good day!');
       await _load();
     } catch (e) {
@@ -115,14 +121,20 @@ class _HomePageState extends State<HomePage> {
       ),
     );
     if (ok != true) return;
+    final exempt = open['location_exempt'] == true;
     setState(() {
       _busy = true;
-      _step = 'Checking location…';
+      _step = exempt ? 'Punching out…' : 'Checking location…';
     });
     try {
-      final location = await _punch.currentLocation();
+      Map<String, dynamic>? location;
+      String? place;
+      if (!exempt) {
+        location = await _punch.currentLocation();
+        place = await _punch.placeName(location);
+      }
       setState(() => _step = 'Punching out…');
-      await _punch.punchOut('${open['id']}', location);
+      await _punch.punchOut('${open['id']}', location, place: place);
       if (mounted) showMessage(context, 'Punched out at ${fmtTime(DateTime.now())}. See you tomorrow!');
       await _load();
     } catch (e) {
@@ -209,6 +221,7 @@ class _HomePageState extends State<HomePage> {
             worked: worked,
             onIn: _punchIn,
             onOut: _punchOut,
+            locationOff: _locationOff,
           ),
         ),
         const SizedBox(height: 22),
@@ -221,7 +234,7 @@ class _HomePageState extends State<HomePage> {
             GwPill('Worked ${fmtDuration(worked)}', tone: GwTone.brand),
           ] else ...[
             const GwPill('Not punched in', dot: true),
-            const GwPill('Selfie + location needed', tone: GwTone.brand),
+            GwPill(_locationOff ? 'Selfie needed' : 'Selfie + location needed', tone: GwTone.brand),
           ],
         ]),
         const SizedBox(height: 28),
@@ -240,7 +253,8 @@ class _HomePageState extends State<HomePage> {
 /// The big round button with a soft brand glow (approved design).
 class _RoundPunch extends StatelessWidget {
   const _RoundPunch({required this.state, required this.dayOff, required this.busy, required this.step,
-    required this.worked, required this.onIn, required this.onOut});
+    required this.worked, required this.onIn, required this.onOut, this.locationOff = false});
+  final bool locationOff;
   final String state;
   final bool dayOff;
   final bool busy;
@@ -269,7 +283,7 @@ class _RoundPunch extends StatelessWidget {
     } else if (open) {
       icon = Icons.logout;
       title = 'Punch Out';
-      hint = 'GPS ONLY';
+      hint = locationOff ? 'ONE TAP' : 'GPS ONLY';
     } else if (dayOff) {
       icon = Icons.weekend_outlined;
       title = 'Day off';
@@ -278,7 +292,7 @@ class _RoundPunch extends StatelessWidget {
     } else {
       icon = Icons.power_settings_new;
       title = 'Punch In';
-      hint = 'SELFIE + GPS';
+      hint = locationOff ? 'SELFIE' : 'SELFIE + GPS';
     }
 
     final glow = dark

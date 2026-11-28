@@ -65,6 +65,19 @@ def geofence(branch_id:UUID,body:GeofenceInput,actor=Depends(current_employee)):
         if not row:raise HTTPException(404,'Branch unavailable')
         audit(conn,actor['id'],'BRANCH_GEOFENCE_UPDATED',branch_id);return row
 
+@router.get('/geo/search')
+def geo_search(q:str=Query(min_length=3,max_length=150),actor=Depends(current_employee)):
+    """Address search for setting an office location (OpenStreetMap Nominatim, India only). Manager only."""
+    import json,urllib.parse,urllib.request
+    with database() as conn:manager(conn,actor)
+    url='https://nominatim.openstreetmap.org/search?'+urllib.parse.urlencode({'q':q,'format':'jsonv2','limit':6,'countrycodes':'in','addressdetails':0})
+    req=urllib.request.Request(url,headers={'User-Agent':'GrazetechWorkforce/1.0 (https://attendance.grazetech.in)','Accept-Language':'en'})
+    try:
+        with urllib.request.urlopen(req,timeout=8) as res:data=json.loads(res.read().decode())
+    except Exception:
+        raise HTTPException(503,'Address search is unavailable right now. Use "Use my current location" or enter coordinates.')
+    return [{'name':r.get('display_name'),'latitude':float(r['lat']),'longitude':float(r['lon'])} for r in data if r.get('lat') and r.get('lon')]
+
 @router.get('/legacy-review')
 def review(actor=Depends(current_employee)):
     with database() as conn:

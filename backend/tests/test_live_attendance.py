@@ -75,5 +75,40 @@ class LiveAttendanceApi(unittest.TestCase):
         self.assertIn('5 minutes', r.text)
 
 
+    def test_location_rule_off_allows_punch_without_gps(self):
+        pid = self.person['id']
+        self.assertEqual(self.client.get(f'/api/v1/employees/{pid}/location-rule', headers=self.headers()).json()['rule'], 'OFFICE')
+        photo = self.photo().json()['upload_id']
+        refused = self.post('/punch-in', {'selfie_upload_id': photo})
+        self.assertEqual(refused.status_code, 422, refused.text)
+        r = self.client.put(f'/api/v1/employees/{pid}/location-rule', headers=self.headers(), json={'rule': 'OFF'})
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertEqual(self.client.get('/api/v1/attendance/me/current', headers=self.headers(self.token)).json()['location_rule'], 'OFF')
+        punched = self.post('/punch-in', {'selfie_upload_id': self.photo().json()['upload_id'], 'place': 'Palayamkottai, Tirunelveli'})
+        self.assertEqual(punched.status_code, 201, punched.text)
+        body = punched.json()
+        self.assertTrue(body['location_exempt'])
+        self.assertEqual(body['in_place'], 'Palayamkottai, Tirunelveli')
+        with patch.dict(os.environ, {'PUNCH_OUT_MIN_SECONDS': '0'}):
+            out = self.post(f"/{body['id']}/punch-out", {})
+        self.assertEqual(out.status_code, 200, out.text)
+        self.assertTrue(self.execute("SELECT count(*) FROM audit_events WHERE action='LOCATION_RULE_OFFICE_TO_OFF'")[0][0] >= 1)
+
+    def test_field_staff_are_never_out_of_range(self):
+        pid = self.person['id']
+        branch_id = self.execute('SELECT branch_id FROM employees WHERE id=%s', (pid,))[0][0]
+        self.client.put(f'/api/v1/branches/{branch_id}/geofence', headers=self.headers(), json={'latitude': 12.5, 'longitude': 77.51})
+        self.client.put(f'/api/v1/employees/{pid}/location-rule', headers=self.headers(), json={'rule': 'FIELD'})
+        self.punch()
+        data = self.client.get('/api/v1/attendance-management/daily', headers=self.headers()).json()
+        row = next(x for x in data['records'] if x['employee_id'] == pid)
+        self.assertFalse(row['out_of_range'])
+        self.assertEqual(row['location_rule'], 'FIELD')
+
+    def test_employee_cannot_change_location_rule(self):
+        r = self.client.put(f"/api/v1/employees/{self.person['id']}/location-rule", headers=self.headers(self.token), json={'rule': 'OFF'})
+        self.assertIn(r.status_code, (401, 403))
+
+
 if __name__ == '__main__':
     unittest.main()

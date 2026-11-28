@@ -44,10 +44,21 @@ class Location(Input):
 
 class PunchIn(Input):
     selfie_upload_id: UUID
-    location: Location
+    location: Location|None = None   # optional only for employees whose location rule is OFF
+    place: str|None = Field(default=None, max_length=200)
 
 class PunchOut(Input):
-    location: Location
+    location: Location|None = None
+    place: str|None = Field(default=None, max_length=200)
+
+def location_rule(conn, employee_id):
+    row=conn.execute("SELECT location_rule FROM employees WHERE id=%s",(employee_id,)).fetchone()
+    return (row or {}).get("location_rule") or "OFFICE"
+
+def save_place(conn, attendance_id, kind, place):
+    place=(place or "").strip()
+    if place:
+        conn.execute("INSERT INTO attendance_places(attendance_id,kind,place) VALUES(%s,%s,%s) ON CONFLICT DO NOTHING",(attendance_id,kind,place[:200]))
 
 class Duty(Input):
     hospital_branch: str = Field(min_length=1, max_length=200)
@@ -109,7 +120,9 @@ def record_command(conn, actor, operation, key, fingerprint, response, command_i
 
 def view(conn, attendance_id, actor):
     row=conn.execute("""SELECT a.id,a.employee_id,e.name AS employee_name,a.punched_in_at,a.punched_out_at,
-       a.in_lat,a.in_lon,a.out_lat,a.out_lon,a.in_location,a.out_location,a.capture_version,a.branch_id,e.employee_code,b.name AS branch_name,a.shift_start_at,a.shift_end_at,a.shift_label,COALESCE(a.attendance_date,(a.punched_in_at AT TIME ZONE 'Asia/Kolkata')::date) AS attendance_date,COALESCE(a.attendance_timezone,'Asia/Kolkata') AS timezone,
+       a.in_lat,a.in_lon,a.out_lat,a.out_lon,a.in_location,a.out_location,a.capture_version,a.location_exempt,
+       (SELECT p.place FROM attendance_places p WHERE p.attendance_id=a.id AND p.kind='IN') AS in_place,
+       (SELECT p.place FROM attendance_places p WHERE p.attendance_id=a.id AND p.kind='OUT') AS out_place,a.branch_id,e.employee_code,b.name AS branch_name,a.shift_start_at,a.shift_end_at,a.shift_label,COALESCE(a.attendance_date,(a.punched_in_at AT TIME ZONE 'Asia/Kolkata')::date) AS attendance_date,COALESCE(a.attendance_timezone,'Asia/Kolkata') AS timezone,
        r.id AS report_id FROM attendance a JOIN employees e ON e.id=a.employee_id LEFT JOIN branches b ON b.id=a.branch_id
        LEFT JOIN duty_reports r ON r.attendance_id=a.id WHERE a.id=%s""", (attendance_id,)).fetchone()
     if not row or (actor["role"]=="EMPLOYEE" and row["employee_id"]!=actor["id"]) or (row and actor["role"]=="LOCATION_ADMIN" and row["branch_id"]!=actor.get("branch_id")):
@@ -188,7 +201,7 @@ def current(actor=Depends(current_employee)):
         active=view(conn,row['id'],person) if row else None
         return {'state':active['state'] if active else 'COMPLETED' if recent or manual or latest(conn,actor['id'],today) else 'NOT_PUNCHED_IN','attendance':active,
           'today':view(conn,recent['id'],person) if recent else None,'manual':manual,'server_date':stamp.astimezone(ZoneInfo(zone)).date(),'attendance_day':today,'server_time':stamp,'timezone':zone,
-          'day_off':__import__('app.scheduling_rules',fromlist=['ScheduleContext']).ScheduleContext(conn,today,today).off(actor['id'],person['branch_id'],today),'shift':assigned_shift(conn,actor['id'],today,person['branch_id']),'company_name':os.environ.get('COMPANY_NAME') or 'Grazetech Workforce',
+          'day_off':__import__('app.scheduling_rules',fromlist=['ScheduleContext']).ScheduleContext(conn,today,today).off(actor['id'],person['branch_id'],today),'shift':assigned_shift(conn,actor['id'],today,person['branch_id']),'location_rule':location_rule(conn,actor['id']),'company_name':os.environ.get('COMPANY_NAME') or 'Grazetech Workforce',
           'correction':latest(conn,actor['id'],today),'synthetic_preview':os.environ.get('DASHBOARD_DATASET')=='synthetic_preview'}
 
 class Resolve(Input):
@@ -237,9 +250,12 @@ def punch_in(body: PunchIn,idempotency_key: UUID=Header(),actor=Depends(current_
         if not photo or conn.execute("SELECT clock_timestamp() >= %s AS expired",(photo["expires_at"],)).fetchone()["expired"]:
             fail(422,"SELFIE_REQUIRED","Capture/upload a valid owned selfie again")
         if conn.execute("SELECT id FROM attendance WHERE selfie_upload_id=%s",(photo["id"],)).fetchone(): fail(409,"SELFIE_USED","Capture a new selfie")
-        loc=body.location.model_dump()
-        row=conn.execute("""INSERT INTO attendance(employee_id,punched_in_at,selfie_storage_key,selfie_upload_id,in_lat,in_lon,in_location,attendance_date,attendance_timezone,shift_start_at,shift_end_at,shift_label)
-          VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING id""",(actor["id"],stamp,photo["storage_key"],photo["id"],loc["latitude"],loc["longitude"],Jsonb(loc),day,zone,shift.get("starts_at"),shift.get("ends_at"),shift.get("label"))).fetchone()
+        rule=location_rule(conn,actor["id"])
+        if body.location is None and rule!="OFF":fail(422,"LOCATION_REQUIRED","Turn on location to punch in")
+        loc=body.location.model_dump() if body.location else None;exempt=loc is None
+        row=conn.execute("""INSERT INTO attendance(employee_id,punched_in_at,selfie_storage_key,selfie_upload_id,in_lat,in_lon,in_location,attendance_date,attendance_timezone,shift_start_at,shift_end_at,shift_label,location_exempt)
+          VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING id""",(actor["id"],stamp,photo["storage_key"],photo["id"],loc["latitude"] if loc else None,loc["longitude"] if loc else None,Jsonb(loc) if loc else None,day,zone,shift.get("starts_at"),shift.get("ends_at"),shift.get("label"),exempt)).fetchone()
+        save_place(conn,row["id"],"IN",body.place)
         command_id=uuid4();event(conn,actor,row["id"],"PUNCH_IN",stamp,command_id,loc)
         return record_command(conn,actor,"PUNCH_IN",idempotency_key,fingerprint,view(conn,row["id"],person),command_id)
 
@@ -260,12 +276,16 @@ def punch_out(attendance_id: UUID,body: PunchOut,idempotency_key: UUID=Header(),
         if old:return old
         row=own_open(conn,attendance_id,person)
         unpaid_period(conn,person['id'],row['attendance_date'])
-        stamp=conn.execute("SELECT clock_timestamp() AS t").fetchone()["t"];loc=body.location.model_dump()
+        stamp=conn.execute("SELECT clock_timestamp() AS t").fetchone()["t"]
+        if row.get("location_exempt"):loc=None
+        elif body.location is None:fail(422,"LOCATION_REQUIRED","Turn on location to punch out")
+        else:loc=body.location.model_dump()
         minimum=int(os.environ.get("PUNCH_OUT_MIN_SECONDS","300"))
         if minimum>0 and 0<=(stamp-row["punched_in_at"]).total_seconds()<minimum:
             fail(409,"PUNCH_OUT_TOO_SOON",f"Punch out is available {max(1,minimum//60)} minutes after punch in")
         conn.execute("UPDATE attendance SET punched_out_at=%s,out_lat=%s,out_lon=%s,out_location=%s WHERE id=%s",
-            (stamp,loc["latitude"],loc["longitude"],Jsonb(loc),attendance_id))
+            (stamp,loc["latitude"] if loc else None,loc["longitude"] if loc else None,Jsonb(loc) if loc else None,attendance_id))
+        save_place(conn,attendance_id,"OUT",body.place)
         command_id=uuid4();event(conn,actor,attendance_id,"PUNCH_OUT",stamp,command_id,loc)
         return record_command(conn,actor,"PUNCH_OUT",idempotency_key,fingerprint,view(conn,attendance_id,person),command_id,status=200)
 

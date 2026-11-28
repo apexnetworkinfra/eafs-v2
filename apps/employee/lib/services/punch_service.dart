@@ -1,6 +1,7 @@
 import 'dart:typed_data';
 
 import 'package:eafs_core/eafs_core.dart';
+import 'package:geocoding/geocoding.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:uuid/uuid.dart';
@@ -60,16 +61,45 @@ class PunchService {
     throw EafsApiException(0, 'Could not get a fresh location. Move to an open area and try again.');
   }
 
-  Future<Map<String, dynamic>> punchIn(Uint8List selfie, Map<String, dynamic> location) async {
+  /// Place name for a GPS position using the phone's built-in geocoder (free, no key).
+  /// Returns null when offline or unavailable; the coordinates remain the evidence.
+  Future<String?> placeName(Map<String, dynamic>? location) async {
+    if (location == null) return null;
+    try {
+      final marks = await placemarkFromCoordinates(
+              (location['latitude'] as num).toDouble(), (location['longitude'] as num).toDouble())
+          .timeout(const Duration(seconds: 6));
+      if (marks.isEmpty) return null;
+      final m = marks.first;
+      final parts = <String>[];
+      for (final p in [m.name, m.subLocality, m.locality, m.administrativeArea]) {
+        final v = (p ?? '').trim();
+        if (v.isNotEmpty && !parts.contains(v) && !RegExp(r'^[0-9+\- ]+$').hasMatch(v)) parts.add(v);
+      }
+      final text = parts.take(3).join(', ');
+      return text.isEmpty ? null : (text.length > 200 ? text.substring(0, 200) : text);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// [location] is null only for employees whose location rule is Off.
+  Future<Map<String, dynamic>> punchIn(Uint8List selfie, Map<String, dynamic>? location, {String? place}) async {
     final png = selfie.length > 4 && selfie[0] == 0x89 && selfie[1] == 0x50 && selfie[2] == 0x4E && selfie[3] == 0x47;
     final upload = await api.postBytes('/api/v1/attendance/selfies', selfie, png ? 'image/png' : 'image/jpeg', _uuid.v4());
-    final result = await api.post('/api/v1/attendance/punch-in',
-        {'selfie_upload_id': upload['upload_id'], 'location': location}, _uuid.v4());
+    final result = await api.post('/api/v1/attendance/punch-in', {
+      'selfie_upload_id': upload['upload_id'],
+      if (location != null) 'location': location,
+      if (place != null) 'place': place,
+    }, _uuid.v4());
     return Map<String, dynamic>.from(result as Map);
   }
 
-  Future<Map<String, dynamic>> punchOut(String attendanceId, Map<String, dynamic> location) async {
-    final result = await api.post('/api/v1/attendance/$attendanceId/punch-out', {'location': location}, _uuid.v4());
+  Future<Map<String, dynamic>> punchOut(String attendanceId, Map<String, dynamic>? location, {String? place}) async {
+    final result = await api.post('/api/v1/attendance/$attendanceId/punch-out', {
+      if (location != null) 'location': location,
+      if (place != null) 'place': place,
+    }, _uuid.v4());
     return Map<String, dynamic>.from(result as Map);
   }
 }

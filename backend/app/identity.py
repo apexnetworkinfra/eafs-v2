@@ -173,3 +173,24 @@ def change_password(body:PasswordChange,actor=Depends(current_employee)):
         conn.execute('UPDATE auth_sessions SET revoked_at=now() WHERE employee_id=%s AND revoked_at IS NULL',(actor['id'],))
         audit(conn,actor['id'],'PASSWORD_CHANGED',actor['id'])
     return Response(status_code=204)
+
+class LocationRuleInput(BaseModel):
+    model_config=ConfigDict(extra='forbid')
+    rule:str=Field(pattern='^(OFFICE|FIELD|OFF)$')
+
+@router.get('/employees/{employee_id}/location-rule')
+def get_location_rule(employee_id:UUID,actor=Depends(admin)):
+    with database() as conn:
+        require_live_admin(conn,actor);employee_scope(conn,actor,employee_id)
+        return conn.execute('SELECT id AS employee_id,location_rule AS rule FROM employees WHERE id=%s',(employee_id,)).fetchone()
+
+@router.put('/employees/{employee_id}/location-rule')
+def set_location_rule(employee_id:UUID,body:LocationRuleInput,actor=Depends(admin)):
+    """Office: GPS + office radius. Field: GPS logged, no radius. Off: punch without GPS (selfie still taken)."""
+    with database() as conn:
+        lock_identity(conn);require_live_admin(conn,actor);employee_scope(conn,actor,employee_id)
+        old=conn.execute('SELECT location_rule FROM employees WHERE id=%s FOR UPDATE',(employee_id,)).fetchone()['location_rule']
+        if old!=body.rule:
+            conn.execute('UPDATE employees SET location_rule=%s WHERE id=%s',(body.rule,employee_id))
+            audit(conn,actor['id'],f'LOCATION_RULE_{old}_TO_{body.rule}',employee_id)
+        return {'employee_id':employee_id,'rule':body.rule}
