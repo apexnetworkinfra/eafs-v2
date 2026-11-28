@@ -90,7 +90,7 @@ def create(body:AnnouncementInput,actor=Depends(admin)):
         expires=datetime.combine(body.expires_on+timedelta(days=1),time.min,ZONE) if body.expires_on else None
         if expires and expires<=stamp:raise HTTPException(422,'The end date must be today or later')
         row=post(conn,actor['id'],body.title,body.body,body.category,branch,stamp,body.pinned,expires)
-        audit(conn,actor['id'],'ANNOUNCEMENT_POSTED',None)
+        audit(conn,actor['id'],'ANNOUNCEMENT_POSTED',row['id'])
         return row
 
 def owned(conn,actor,id):
@@ -110,7 +110,7 @@ def remove(id:UUID,actor=Depends(admin)):
     with database() as conn:
         lock_identity(conn);require_live_admin(conn,actor);owned(conn,actor,id)
         conn.execute('UPDATE announcements SET removed_at=clock_timestamp(),removed_by=%s WHERE id=%s',(actor['id'],id))
-        audit(conn,actor['id'],'ANNOUNCEMENT_REMOVED',None)
+        audit(conn,actor['id'],'ANNOUNCEMENT_REMOVED',id)
         return {'removed':True}
 
 @router.get('/home')
