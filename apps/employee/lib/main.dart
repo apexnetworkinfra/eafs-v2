@@ -14,8 +14,8 @@ class EmployeeApp extends StatefulWidget {
 
 class _EmployeeAppState extends State<EmployeeApp> {
   final session = EafsSession();
-  // Approved design: the employee app opens in dark mode; Profile › Appearance changes it.
-  final appearance = EafsAppearance(initial: ThemeMode.dark);
+  // Premium v2 (approved 28 Nov 2026): light by default; Profile › Appearance offers dark.
+  final appearance = EafsAppearance(initial: ThemeMode.light);
 
   @override
   void initState() {

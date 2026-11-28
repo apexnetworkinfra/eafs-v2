@@ -10,6 +10,7 @@ import 'pages/employees_page.dart';
 import 'pages/hr_accounts_page.dart';
 import 'pages/joining_page.dart';
 import 'pages/live_attendance_page.dart';
+import 'pages/phone_home_page.dart';
 import 'pages/service_reports_page.dart';
 import 'pages/settings_page.dart';
 
@@ -44,9 +45,9 @@ const adminModules = <AdminModule>[
 /// The four modules on the phone's bottom bar (the fifth tab is "More").
 const mobileTabs = <String, String>{
   'Dashboard': 'Home',
-  'Live Attendance': 'Attendance',
+  'Live Attendance': 'Live',
   'Employees': 'Employees',
-  'Reports & Downloads': 'Reports',
+  'Corrections & Leave': 'Approvals',
 };
 
 /// Desktop: navy grouped sidebar + top header. Tablet: icon-only sidebar.
@@ -239,25 +240,27 @@ class _AdminShellState extends State<AdminShell> {
   Widget _phone(AdminModule module, Widget page) {
     final keys = mobileTabs.keys.toList();
     return Scaffold(
-      appBar: AppBar(
-        titleSpacing: 16,
-        title: Row(children: [
-          const GwLogo(size: 34, tile: false),
-          const SizedBox(width: 10),
-          Expanded(child: Text(module.label, overflow: TextOverflow.ellipsis)),
-        ]),
-        actions: [_userMenu(onDark: false), const SizedBox(width: 8)],
-      ),
-      body: page,
+      appBar: module.label == 'Dashboard'
+          ? null
+          : AppBar(
+              titleSpacing: 16,
+              title: Row(children: [
+                const GwLogo(size: 34, tile: false),
+                const SizedBox(width: 10),
+                Expanded(child: Text(module.label, overflow: TextOverflow.ellipsis)),
+              ]),
+              actions: [NotificationBell(api: widget.session.api), const SizedBox(width: 6), _userMenu(onDark: false), const SizedBox(width: 8)],
+            ),
+      body: module.label == 'Dashboard' ? SafeArea(child: PhoneHomePage(session: widget.session, open: _open)) : page,
       bottomNavigationBar: NavigationBar(
         selectedIndex: _tabIndex,
         onDestinationSelected: (i) => i == 4 ? _open('__more__') : _open(keys[i]),
         destinations: const [
-          NavigationDestination(icon: Icon(Icons.home_outlined), selectedIcon: Icon(Icons.home), label: 'Home'),
-          NavigationDestination(icon: Icon(Icons.event_available_outlined), selectedIcon: Icon(Icons.event_available), label: 'Attendance'),
+          NavigationDestination(icon: Icon(Icons.home_outlined), selectedIcon: Icon(Icons.home_rounded), label: 'Home'),
+          NavigationDestination(icon: Icon(Icons.monitor_heart_outlined), selectedIcon: Icon(Icons.monitor_heart), label: 'Live'),
           NavigationDestination(icon: Icon(Icons.groups_outlined), selectedIcon: Icon(Icons.groups), label: 'Employees'),
-          NavigationDestination(icon: Icon(Icons.bar_chart_outlined), selectedIcon: Icon(Icons.bar_chart), label: 'Reports'),
-          NavigationDestination(icon: Icon(Icons.menu), label: 'More'),
+          NavigationDestination(icon: Icon(Icons.fact_check_outlined), selectedIcon: Icon(Icons.fact_check), label: 'Approvals'),
+          NavigationDestination(icon: Icon(Icons.menu_rounded), label: 'More'),
         ],
       ),
     );

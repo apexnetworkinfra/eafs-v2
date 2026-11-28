@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'pages/attendance_page.dart';
 import 'pages/documents_page.dart';
 import 'pages/home_page.dart';
+import 'pages/leave_page.dart';
 import 'pages/profile_page.dart';
 import 'pages/reports_page.dart';
 
@@ -23,12 +24,14 @@ class _EmployeeShellState extends State<EmployeeShell> {
   @override
   Widget build(BuildContext context) {
     final s = widget.session;
+    void go(int i) => setState(() => _tab = i);
+    void documents() => Navigator.of(context).push(MaterialPageRoute(builder: (_) => Scaffold(appBar: AppBar(title: const Text('Documents')), body: DocumentsPage(session: s))));
     final pages = [
-      HomePage(session: s, openReports: () => setState(() => _tab = 2), openAttendance: () => setState(() => _tab = 1)),
+      HomePage(session: s, openReports: () => go(3), openAttendance: () => go(1), openLeave: () => go(2), openProfile: () => go(4), openDocuments: documents),
       AttendancePage(session: s),
+      LeavePage(session: s),
       ReportsPage(session: s),
-      DocumentsPage(session: s),
-      ProfilePage(session: s, appearance: widget.appearance),
+      ProfilePage(session: s, appearance: widget.appearance, openDocuments: documents),
     ];
     return Scaffold(
       body: SafeArea(child: IndexedStack(index: _tab, children: pages)),
@@ -38,13 +41,11 @@ class _EmployeeShellState extends State<EmployeeShell> {
           selectedIndex: _tab,
           onDestinationSelected: (i) => setState(() => _tab = i),
           destinations: const [
-            NavigationDestination(icon: Icon(Icons.home_outlined), selectedIcon: Icon(Icons.home), label: 'Home'),
-            NavigationDestination(
-                icon: Icon(Icons.event_available_outlined), selectedIcon: Icon(Icons.event_available), label: 'Attendance'),
-            NavigationDestination(
-                icon: Icon(Icons.description_outlined), selectedIcon: Icon(Icons.description), label: 'Reports'),
-            NavigationDestination(icon: Icon(Icons.folder_outlined), selectedIcon: Icon(Icons.folder), label: 'Documents'),
-            NavigationDestination(icon: Icon(Icons.person_outline), selectedIcon: Icon(Icons.person), label: 'Profile'),
+            NavigationDestination(icon: Icon(Icons.home_outlined), selectedIcon: Icon(Icons.home_rounded), label: 'Home'),
+            NavigationDestination(icon: Icon(Icons.event_available_outlined), selectedIcon: Icon(Icons.event_available), label: 'Attendance'),
+            NavigationDestination(icon: Icon(Icons.event_note_outlined), selectedIcon: Icon(Icons.event_note), label: 'Leave'),
+            NavigationDestination(icon: Icon(Icons.description_outlined), selectedIcon: Icon(Icons.description), label: 'Reports'),
+            NavigationDestination(icon: Icon(Icons.person_outline_rounded), selectedIcon: Icon(Icons.person_rounded), label: 'Profile'),
           ],
         ),
       ),

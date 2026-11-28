@@ -167,6 +167,36 @@ class _LiveAttendancePageState extends State<LiveAttendancePage> {
             ],
           ),
           const SizedBox(height: 16),
+          if (box.maxWidth < 600)
+            SizedBox(
+              height: 38,
+              child: ListView(scrollDirection: Axis.horizontal, children: [
+                for (final card in cards)
+                  Padding(
+                    padding: const EdgeInsets.only(right: 8),
+                    child: Material(
+                      color: _status == card.$1 ? EafsColors.hero : c.surface,
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12), side: BorderSide(color: _status == card.$1 ? EafsColors.hero : c.border)),
+                      child: InkWell(
+                        borderRadius: BorderRadius.circular(12),
+                        onTap: () {
+                          setState(() => _status = card.$1);
+                          _load();
+                        },
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 12),
+                          child: Row(children: [
+                            Text(card.$2, style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: _status == card.$1 ? Colors.white : c.text)),
+                            const SizedBox(width: 6),
+                            Text('${card.$3}', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: _status == card.$1 ? Colors.white70 : card.$4)),
+                          ]),
+                        ),
+                      ),
+                    ),
+                  ),
+              ]),
+            )
+          else
           Wrap(spacing: 10, runSpacing: 10, children: [
             for (final card in cards)
               _CountCard(
@@ -339,28 +369,33 @@ class _Card extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = context.gw;
     final r = row;
+    final name = '${r['employee_name'] ?? ''}';
+    final initials = name.trim().split(RegExp(r'\s+')).where((p) => p.isNotEmpty).take(2).map((p) => p[0].toUpperCase()).join();
+    final times = r['punched_in_at'] == null
+        ? 'No punch yet'
+        : r['punched_out_at'] == null
+            ? 'In ${fmtTime(r['punched_in_at'])} · ${_hours(r)}'
+            : '${fmtTime(r['punched_in_at'])} – ${fmtTime(r['punched_out_at'])} · ${_hours(r)}';
+    final where = _location(r);
     return EafsCard(
       onTap: () => onOpen(r),
-      padding: const EdgeInsets.all(14),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Row(children: [
-          Expanded(
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text('${r['employee_name']}', style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 15)),
-              Text('${r['employee_code'] ?? ''} · ${r['branch_name'] ?? ''}', style: TextStyle(fontSize: 12.5, color: c.muted)),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
+      child: Row(children: [
+        CircleAvatar(radius: 20, backgroundColor: c.accentSoft, child: Text(initials, style: TextStyle(color: c.accent, fontSize: 13, fontWeight: FontWeight.w800))),
+        const SizedBox(width: 11),
+        Expanded(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Row(children: [
+              Flexible(child: Text(name, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5))),
+              const SizedBox(width: 6),
+              Text('${r['employee_code'] ?? ''}', style: TextStyle(fontSize: 11, color: c.muted, fontWeight: FontWeight.w600)),
             ]),
-          ),
-          _pill(r),
-        ]),
-        const SizedBox(height: 8),
-        Row(children: [
-          Expanded(
-            child: Text('In ${fmtTime(r['punched_in_at'])} · Out ${fmtTime(r['punched_out_at'])} · ${_hours(r)}',
-                style: const TextStyle(fontSize: 13)),
-          ),
-          Text(_location(r),
-              style: TextStyle(fontSize: 12, color: r['out_of_range'] == true ? GwTone.warning.fg(context) : c.muted)),
-        ]),
+            Text(where == '—' ? times : '$times · $where', maxLines: 1, overflow: TextOverflow.ellipsis,
+                style: TextStyle(fontSize: 12, color: r['out_of_range'] == true ? GwTone.warning.fg(context) : c.muted)),
+          ]),
+        ),
+        const SizedBox(width: 8),
+        _pill(r),
       ]),
     );
   }
