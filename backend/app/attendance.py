@@ -301,7 +301,9 @@ def punch_out(attendance_id: UUID,body: PunchOut,idempotency_key: UUID=Header(),
         if row.get("location_exempt"):loc=None
         elif body.location is None:fail(422,"LOCATION_REQUIRED","Turn on location to punch out")
         else:loc=body.location.model_dump()
-        minimum=int(os.environ.get("PUNCH_OUT_MIN_SECONDS","300"))
+        from .settings import get as setting
+        saved=setting(conn,'attendance')['punch_out_min_minutes']  # Settings first, then the old environment value
+        minimum=saved*60 if saved is not None else int(os.environ.get("PUNCH_OUT_MIN_SECONDS","300"))
         if minimum>0 and 0<=(stamp-row["punched_in_at"]).total_seconds()<minimum:
             fail(409,"PUNCH_OUT_TOO_SOON",f"Punch out is available {max(1,minimum//60)} minutes after punch in")
         conn.execute("UPDATE attendance SET punched_out_at=%s,out_lat=%s,out_lon=%s,out_location=%s WHERE id=%s",

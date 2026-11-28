@@ -52,7 +52,7 @@ class GeofenceInput(BaseModel):
     model_config=ConfigDict(extra='forbid')
     latitude:float|None=Field(default=None,ge=-90,le=90)
     longitude:float|None=Field(default=None,ge=-180,le=180)
-    geofence_m:int=Field(default=150,ge=20,le=5000)
+    geofence_m:int|None=Field(default=None,ge=20,le=5000)  # empty: the default office radius from Settings
 
 @router.put('/{branch_id}/geofence')
 def geofence(branch_id:UUID,body:GeofenceInput,actor=Depends(current_employee)):
@@ -61,7 +61,7 @@ def geofence(branch_id:UUID,body:GeofenceInput,actor=Depends(current_employee)):
     with database() as conn:
         lock_identity(conn);manager(conn,actor)
         row=conn.execute('UPDATE branches SET latitude=%s,longitude=%s,geofence_m=%s,updated_at=clock_timestamp() WHERE id=%s RETURNING *',
-            (body.latitude,body.longitude,body.geofence_m,branch_id)).fetchone()
+            (body.latitude,body.longitude,body.geofence_m or __import__('app.settings',fromlist=['get']).get(conn,'attendance')['default_geofence_m'],branch_id)).fetchone()
         if not row:raise HTTPException(404,'Branch unavailable')
         audit(conn,actor['id'],'BRANCH_GEOFENCE_UPDATED',branch_id);return row
 

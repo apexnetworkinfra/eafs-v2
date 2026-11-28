@@ -4,7 +4,10 @@ import 'package:eafs_core/eafs_core.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 
-/// Settings. Push notifications: the Manager uploads the Firebase key once (stored encrypted).
+import 'company_settings.dart';
+
+/// Settings. The Manager edits company, leave and attendance settings (stored in the database).
+/// Push notifications: the Manager uploads the Firebase key once (stored encrypted).
 class SettingsPage extends StatefulWidget {
   const SettingsPage({super.key, required this.session});
   final EafsSession session;
@@ -80,6 +83,7 @@ class _SettingsPageState extends State<SettingsPage> {
     return ListView(padding: const EdgeInsets.all(EafsSpace.xxl), children: [
       const GwPageHeader(title: 'Settings', subtitle: 'Company-wide configuration.'),
       const SizedBox(height: EafsSpace.xl),
+      if (_manager) ...[ManagerSettings(session: widget.session), const SizedBox(height: EafsSpace.lg)],
       GwSection(
         title: 'Push notifications',
         subtitle: 'Phone alerts for announcements, birthdays, holidays, corrections and payslips.',

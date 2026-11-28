@@ -46,9 +46,12 @@ def branch_on(conn,employee,day):
         ids={r['branch_id'] for r in values}
         if len(ids)!=1 or None in ids:raise HTTPException(409,'Historical branch association is ambiguous; reconciliation required')
         return next(iter(ids))
-    if os.environ.get('BRANCH_TRANSFERS_ENABLED')=='1':raise HTTPException(409,'Historical branch membership is required for this date')
-    # Current code prohibits branch transfers (identity.py). Module 9 must replace
-    # this fallback with date-effective membership before enabling transfers.
+    # Branch transfers (Step 7) keep date-effective history: the branch on a date is the
+    # latest transfer on or before it, else the branch the first transfer moved away from.
+    moves=conn.execute('SELECT from_branch_id,to_branch_id,effective_from FROM branch_transfers WHERE employee_id=%s AND cancelled_at IS NULL ORDER BY effective_from',(employee,)).fetchall()
+    if moves:
+        past=[m for m in moves if m['effective_from']<=day]
+        return past[-1]['to_branch_id'] if past else moves[0]['from_branch_id']
     row=conn.execute('SELECT branch_id FROM employees WHERE id=%s',(employee,)).fetchone()
     if not row or not row['branch_id']:raise HTTPException(409,'Verified employee branch association is required')
     return row['branch_id']
