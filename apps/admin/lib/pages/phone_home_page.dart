@@ -16,6 +16,7 @@ class PhoneHomePage extends StatefulWidget {
 class _PhoneHomePageState extends State<PhoneHomePage> {
   Map<String, dynamic>? _daily;
   int _corrections = 0;
+  int _leave = 0;
   int _unsigned = 0;
   Object? _error;
 
@@ -29,7 +30,11 @@ class _PhoneHomePageState extends State<PhoneHomePage> {
     final api = widget.session.api;
     try {
       final d = Map<String, dynamic>.from(await api.get('/api/v1/attendance-management/daily') as Map);
-      var corrections = 0, unsigned = 0;
+      var corrections = 0, unsigned = 0, leave = 0;
+      try {
+        final l = await api.get('/api/v1/leave/requests', query: {'status': 'PENDING', 'limit': '1'}) as Map;
+        leave = (l['pending_count'] as num).toInt();
+      } catch (_) {}
       try {
         final c = await api.get('/api/v1/corrections', query: {'status': 'PENDING', 'limit': '100'}) as Map;
         corrections = (c['records'] as List).length;
@@ -42,6 +47,7 @@ class _PhoneHomePageState extends State<PhoneHomePage> {
         setState(() {
           _daily = d;
           _corrections = corrections;
+          _leave = leave;
           _unsigned = unsigned;
           _error = null;
         });
@@ -98,7 +104,7 @@ class _PhoneHomePageState extends State<PhoneHomePage> {
           const SizedBox(height: 18),
           Row(children: [
             const Expanded(child: Text('Needs your action', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700))),
-            if (_corrections + _unsigned > 0) GwPill('${_corrections + _unsigned}', tone: GwTone.danger),
+            if (_corrections + _unsigned + _leave > 0) GwPill('${_corrections + _unsigned + _leave}', tone: GwTone.danger),
           ]),
           const SizedBox(height: 8),
           EafsCard(
@@ -110,7 +116,7 @@ class _PhoneHomePageState extends State<PhoneHomePage> {
               _Todo(icon: Icons.draw_outlined, tone: GwTone.info, title: 'Signed copies pending', sub: 'Service reports without customer signature', count: _unsigned,
                   onTap: () => widget.open('Service Reports')),
               Divider(height: 1, color: c.border),
-              _Todo(icon: Icons.event_note_outlined, tone: GwTone.brand, title: 'Leave requests', sub: 'Coming in the next update', count: 0,
+              _Todo(icon: Icons.event_note_outlined, tone: GwTone.brand, title: 'Leave requests', sub: 'Waiting for your decision', count: _leave,
                   onTap: () => widget.open('Corrections & Leave')),
             ]),
           ),

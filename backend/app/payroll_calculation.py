@@ -5,7 +5,7 @@ EIGHT_HOURS_US=28_800_000_000
 def money(value):
     return Decimal(str(value)).quantize(Decimal('0.01'),rounding=ROUND_HALF_UP)
 
-def calculate_day(*,state,rate,working_us=None,payable_us=None,weekly_off=False,holiday=False,policy=None):
+def calculate_day(*,state,rate,working_us=None,payable_us=None,weekly_off=False,holiday=False,policy=None,paid_leave_us=0):
     result=dict(state=state,weekly_off=weekly_off,holiday=holiday,category='WORK',worked_hours=None,payable_hours='0.00',earnings=None,issues=[])
     if rate is None:result['issues'].append('Daily salary rate required')
     elif Decimal(str(rate))<0:raise ValueError('Negative daily rate')
@@ -14,7 +14,10 @@ def calculate_day(*,state,rate,working_us=None,payable_us=None,weekly_off=False,
         result['worked_hours']=str(Decimal(working_us)/Decimal(3_600_000_000))
     if state=='LEAVE':
         result.update(category='LEAVE',earnings='0.00');return result
-    if state in ('FULL_DAY','HALF_DAY'):duration=EIGHT_HOURS_US if state=='FULL_DAY' else EIGHT_HOURS_US//2
+    if state=='PAID_LEAVE':
+        # Approved CL/SL/EL with no attendance: paid like worked time (8 h full day, 4 h half day).
+        result['category']='LEAVE';duration=paid_leave_us
+    elif state in ('FULL_DAY','HALF_DAY'):duration=EIGHT_HOURS_US if state=='FULL_DAY' else EIGHT_HOURS_US//2
     elif state=='COMPLETED':
         duration=payable_us
         if duration is None:result['issues'].append('Authoritative payable duration required')
