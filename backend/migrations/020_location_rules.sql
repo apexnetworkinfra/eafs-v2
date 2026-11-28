@@ -7,6 +7,9 @@ ALTER TABLE employees ADD COLUMN location_rule text NOT NULL DEFAULT 'OFFICE'
 -- "Off" employees may punch without GPS: the punch is marked location_exempt.
 ALTER TABLE attendance ADD COLUMN location_exempt boolean NOT NULL DEFAULT false;
 ALTER TABLE attendance ALTER COLUMN in_lat DROP NOT NULL, ALTER COLUMN in_lon DROP NOT NULL;
+ALTER TABLE attendance DROP CONSTRAINT attendance_check;
+ALTER TABLE attendance ADD CONSTRAINT attendance_punch_out_shape CHECK(punched_out_at IS NULL OR
+ (punched_out_at >= punched_in_at AND (location_exempt OR (out_lat IS NOT NULL AND out_lon IS NOT NULL))));
 ALTER TABLE attendance DROP CONSTRAINT new_capture_metadata;
 ALTER TABLE attendance ADD CONSTRAINT new_capture_metadata CHECK(capture_version=0 OR
  (selfie_upload_id IS NOT NULL AND (
